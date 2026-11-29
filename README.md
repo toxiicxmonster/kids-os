@@ -119,6 +119,9 @@ lands straight in their own Android; nothing else on the PC is reachable.
     - **Restart / shut down** the box, and an optional **daily restart** at a
       time you pick. If the box is in use then (a kid on the tablet, a video
       playing from it), it waits up to 3 hours, or skips that day.
+    - **Check for updates** now, instead of at the next start.
+    - The **time zone** the schedules go by (it offers your phone's when the
+      box's is different; a new install starts on UTC).
 - **Parent desktop** (GNOME, password-protected):
   - "Kid Tablet (parent mode)" to install and approve apps in a kid's Android.
   - A **Users** app: names, themes, add or remove kids, the parent password.
