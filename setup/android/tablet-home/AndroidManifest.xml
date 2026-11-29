@@ -2,8 +2,8 @@
 <!-- Tablet Home: the kid's carousel launcher and the parent's app picker. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.tabletos.home"
-    android:versionCode="23"
-    android:versionName="1.19">
+    android:versionCode="24"
+    android:versionName="1.20">
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="33" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
@@ -40,6 +40,12 @@
         <!-- Kid volume from the parents' web portal (via the host; shell/system only). -->
         <receiver
             android:name=".VolumeReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+
+        <!-- The carousel editor on the parents' web page (via the host; shell/system only). -->
+        <receiver
+            android:name=".AppsReceiver"
             android:exported="true"
             android:permission="android.permission.DUMP" />
 

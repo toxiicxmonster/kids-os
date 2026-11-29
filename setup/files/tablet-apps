@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# The carousel editor on the parents' web page, from the Linux side. Talks to
+# Tablet Home's AppsReceiver inside the Android that's running (the kid on
+# screen's, or parent mode's), and uninstalls apps the parent removes.
+#
+#   tablet-apps                    print the apps (JSON)
+#   tablet-apps on|off <package>   switch it in or out of the carousel
+#   tablet-apps remove <package>   uninstall it (only apps the parent added)
+#   tablet-apps --request          (tablet-apps.path) answer the bridge: reads
+#                                  "<id> get|on|off|remove [<package>]" from
+#                                  REQUEST, writes "<id> <base64 JSON>|error"
+#                                  to STATUS
+set -uo pipefail
+
+STATE=/var/lib/tablet-movies
+REQUEST=$STATE/apps-request
+STATUS=$STATE/apps-status
+RECEIVER=org.tabletos.home/.AppsReceiver
+
+# The apps as base64 JSON (Tablet Home's answer), after the change asked for.
+apps() {  # [on|off|remove <package>]
+  local what=${1:-get} pkg=${2:-} args=() out
+  if [[ $what != get ]]; then
+    [[ $pkg =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$ ]] || return 1
+  fi
+  case $what in
+    get) ;;
+    on|off) args=(--es pkg "$pkg" --ez on "$([[ $what == on ]] && echo true || echo false)") ;;
+    remove)
+      # Only an app someone installed (never Android's own or Kids OS's).
+      [[ $pkg == org.tabletos.* ]] && return 1
+      timeout 20 waydroid shell -- pm list packages -3 2>/dev/null | grep -qx "package:$pkg" || return 1
+      timeout 60 waydroid shell -- pm uninstall --user 0 "$pkg" >/dev/null 2>&1 || return 1
+      ;;
+    *) return 1 ;;
+  esac
+  # "Broadcast completed: result=0, data="<base64>""
+  out="$(timeout 30 waydroid shell -- am broadcast -n "$RECEIVER" "${args[@]}" 2>/dev/null)"
+  [[ $out =~ data=\"([A-Za-z0-9+/=]+)\" ]] || return 1
+  echo "${BASH_REMATCH[1]}"
+}
+
+if [[ ${1:-} == --request ]]; then
+  read -r id what pkg _ < "$REQUEST" || exit 0
+  [[ $id =~ ^[0-9a-f]{8}$ ]] || exit 0
+  result="$(apps "$what" "${pkg:-}")" || result=error
+  printf '%s %s\n' "$id" "$result" > "$STATUS.tmp"
+  chown tablet-movies:tablet-movies "$STATUS.tmp"
+  mv "$STATUS.tmp" "$STATUS"
+  exit 0
+fi
+out="$(apps "$@")" || { echo "Android didn't answer (is a kid logged in?)" >&2; exit 1; }
+base64 -d <<<"$out"; echo

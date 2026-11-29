@@ -63,6 +63,9 @@ Web portal for the parents' phones (home network only, PIN-protected):
                                 (a plex.tv/link code) and checks it; GET plex-profiles, then
                                 POST plex-profile/<id> picks the profile (and the server)
   GET/POST /api/portal/volume   the kid volume ({"percent": 0-100}), via tablet-volume
+  GET/POST /api/portal/apps     the carousel editor: the running Android's apps ({"result":
+                                {"apps": [...], "whose"} or null}); POST {"pkg", "on": bool}
+                                or {"pkg", "remove": true}, via tablet-apps
   GET/POST /api/portal/tv-volume  the TV's: LG {"level": 0-100, "mute": bool}, Roku {"step": ±n, "mute": true}
   GET/POST /api/portal/tv-levels  a TV volume for each kind ({"enabled", "plex", "netflix", "youtube"})
   GET  /api/portal/tvs          TVs on the network (and the chosen one); POST /api/portal/tv/<serial>
@@ -167,6 +170,7 @@ command_ids = itertools.count(1)
 last_started = 0.0  # when a title was last picked
 PLAY_COOLDOWN = 90  # seconds after a pick when more are ignored, so the TV can catch up
 volume_lock = threading.Lock()
+apps_lock = threading.Lock()
 generation = 0  # bumped by every pick, so an older dance party stops following the TV
 channel_cache = {"at": 0.0, "songs": []}
 THEMES = ("sky", "space", "sea", "dino", "trucks",  # backgrounds built into the apps
@@ -2092,6 +2096,39 @@ def kid_volume(percent=None):
     return None
 
 
+def tablet_apps(what="get", pkg=""):
+    """The apps in the running Android and which are in the carousel, after
+    switching one (on/off) or uninstalling it (remove): via tablet-apps.path,
+    as kid_volume. {"apps": [{"pkg", "label", "on", "removable", "icon"}],
+    "whose": the kid on screen's name or None}, or None if Android didn't
+    answer (e.g. not running)."""
+    if what not in ("get", "on", "off", "remove"):
+        raise ValueError("what must be get, on, off or remove")
+    if what != "get" and not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+", pkg or ""):
+        raise ValueError("not an app")
+    request_id = secrets.token_hex(4)
+    with apps_lock:
+        (STATE / "apps-request").write_text(f"{request_id} {what} {pkg}".strip() + "\n")
+        end = time.time() + (100 if what == "remove" else 40)
+        while time.time() < end:
+            time.sleep(0.3)
+            try:
+                answer_id, value = (STATE / "apps-status").read_text().split()
+            except (FileNotFoundError, ValueError):
+                continue
+            if answer_id != request_id:
+                continue
+            if value == "error":
+                return None
+            try:
+                apps = json.loads(base64.b64decode(value))["apps"]
+            except (ValueError, KeyError, TypeError):
+                return None
+            kid = active_kid()
+            return {"apps": apps, "whose": kid_name(kid) if kid else None}
+    return None
+
+
 def power_request(action, by="the web page"):
     """Restart or shut down the box (the web page): passed to the root helper
     tablet-power (via its .path unit), which lets a running update finish
@@ -3311,6 +3348,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 airplay_pair_cancel()
                 return self.reply(200, {"result": "cancelled"})
             return self.reply(200, airplay_pair_start(str(body.get("what") or "airplay")))
+        if authed and route == ("GET", "apps"):
+            return self.reply(200, {"result": tablet_apps()})
+        if authed and route == ("POST", "apps"):
+            body = self.body_json()
+            pkg = str(body.get("pkg") or "")
+            what = "remove" if body.get("remove") else ("on" if body.get("on") else "off")
+            return self.reply(200, {"result": tablet_apps(what, pkg)})
         if authed and route == ("GET", "volume"):
             return self.reply(200, {"percent": kid_volume()})
         if authed and route == ("POST", "volume"):

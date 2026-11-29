@@ -100,6 +100,28 @@ Type=oneshot
 ExecStart=/usr/local/sbin/tablet-volume --request
 EOF
 
+# The portal's carousel editor (Lists > Apps): the same way, to Tablet Home's
+# AppsReceiver (and pm uninstall for an app the parent removes).
+install -m 755 "$TABLET_DIR/files/tablet-apps" /usr/local/sbin/tablet-apps
+cat > /etc/systemd/system/tablet-apps.path <<'EOF'
+[Unit]
+Description=Kids OS carousel editor requests from the web portal
+
+[Path]
+PathChanged=/var/lib/tablet-movies/apps-request
+
+[Install]
+WantedBy=multi-user.target
+EOF
+cat > /etc/systemd/system/tablet-apps.service <<'EOF'
+[Unit]
+Description=Kids OS carousel editor from the web portal
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/tablet-apps --request
+EOF
+
 # An app found Android broken (a hung video decoder): the bridge drops a
 # request, this root helper restarts Android's decoder services ("media") or,
 # if that didn't help, the kid's whole Android ("restart", at most once per
@@ -150,6 +172,6 @@ ExecStart=/usr/local/sbin/tablet-power --request
 EOF
 
 systemctl daemon-reload
-systemctl enable --now tablet-volume.path tablet-android-restart.path tablet-power.path
+systemctl enable --now tablet-volume.path tablet-apps.path tablet-android-restart.path tablet-power.path
 systemctl enable tablet-movies-bridge.service
 systemctl restart tablet-movies-bridge.service

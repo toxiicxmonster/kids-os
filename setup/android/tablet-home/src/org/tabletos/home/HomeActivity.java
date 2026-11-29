@@ -134,8 +134,16 @@ public class HomeActivity extends Activity {
         dpm = getSystemService(DevicePolicyManager.class);
         admin = new ComponentName(this, AdminReceiver.class);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        prefs.registerOnSharedPreferenceChangeListener(approvedChanged);
         loadSounds();  // loads asynchronously; start early so the first tap has sound
     }
+
+    /** The web page's carousel editor (AppsReceiver) changed the list: show it now. */
+    private final SharedPreferences.OnSharedPreferenceChangeListener approvedChanged = (p, key) -> {
+        if (KEY_APPROVED.equals(key) && resumed && Boolean.FALSE.equals(shownParentMode)) {
+            handler.post(this::render);
+        }
+    };
 
     @Override
     protected void onResume() {
@@ -168,6 +176,7 @@ public class HomeActivity extends Activity {
         // Without this an old copy kept polling, and (never resumed) kept
         // bringing the home screen forward every 20 s while the moon was up.
         handler.removeCallbacksAndMessages(null);
+        prefs.unregisterOnSharedPreferenceChangeListener(approvedChanged);
         super.onDestroy();
     }
 
@@ -291,6 +300,11 @@ public class HomeActivity extends Activity {
     private static final String KEY_USED = "used_";
 
     private Set<String> approved() {
+        return approved(prefs);
+    }
+
+    /** The carousel's apps (also for AppsReceiver, the web page's editor). */
+    static Set<String> approved(SharedPreferences prefs) {
         Set<String> apps = new HashSet<>(prefs.getStringSet(KEY_APPROVED, DEFAULT_APPROVED));
         Set<String> seen = new HashSet<>(prefs.getStringSet(KEY_SEEN_BUILT_IN, Set.of()));
         if (!seen.containsAll(BUILT_IN)) {
@@ -305,7 +319,11 @@ public class HomeActivity extends Activity {
     }
 
     private void setApproved(String pkg, boolean on) {
-        Set<String> apps = approved();
+        setApproved(prefs, pkg, on);
+    }
+
+    static void setApproved(SharedPreferences prefs, String pkg, boolean on) {
+        Set<String> apps = approved(prefs);
         if (on) {
             apps.add(pkg);
         } else {
@@ -318,13 +336,17 @@ public class HomeActivity extends Activity {
 
     /** Launchable apps other than this one, sorted by name. */
     private List<ResolveInfo> launchableApps() {
-        PackageManager pm = getPackageManager();
+        return launchableApps(this);
+    }
+
+    static List<ResolveInfo> launchableApps(Context context) {
+        PackageManager pm = context.getPackageManager();
         Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         List<ResolveInfo> apps = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (ResolveInfo ri : pm.queryIntentActivities(main, 0)) {
             String pkg = ri.activityInfo.packageName;
-            if (!pkg.equals(getPackageName()) && seen.add(pkg)) {
+            if (!pkg.equals(context.getPackageName()) && seen.add(pkg)) {
                 apps.add(ri);
             }
         }

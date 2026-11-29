@@ -254,6 +254,7 @@
         <button id="tabMoviesBtn" class="on">🎬 Movies &amp; TV</button>
         <button id="tabDanceBtn">💃 Dance</button>
         <button id="tabColorBtn">🖍️ Coloring</button>
+        <button id="tabAppsBtn">📱 Apps</button>
       </div>
 
       <div id="tabMovies">
@@ -330,6 +331,25 @@
           <h2>Pages in Paint <span id="colorCount" class="sub"></span></h2>
           <div id="colorItems" class="pages"><p class="msg">Loading…</p></div>
           <p class="msg">Shared by all the kids, and kept on the tablet so they work without internet. Tap ✕ to take one off.</p>
+        </section>
+      </div>
+
+      <div id="tabApps" hidden>
+        <section class="card">
+          <h2>📱 On the home screen <span id="appsWhose" class="sub"></span></h2>
+          <div id="appsItems"><p class="msg">Loading…</p></div>
+          <p class="msg" id="appsMsg">Switched-on apps are the kid's carousel, the one used last first.</p>
+          <div class="buttons"><button id="appsRefresh">🔄 Refresh</button></div>
+        </section>
+        <section class="card">
+          <h2>🛒 Get apps from Google Play</h2>
+          <div class="search">
+            <input id="playQ" type="search" placeholder="Search Google Play" enterkeyhint="search">
+            <button class="primary" id="playBtn">Search</button>
+          </div>
+          <p class="msg">Opens Google Play in a new tab. Sign in with the tablet's Google account, tap
+            <b>Install</b> and choose the tablet (it's listed as <b>WayDroid</b>). It installs while the
+            tablet is on, then shows up above, switched off: switch it on for the kids.</p>
         </section>
       </div>
     </div>
@@ -1026,16 +1046,68 @@ $("nfBtn").onclick = () => busy($("nfBtn"), async () => {
 let currentTab = "movies";
 function showTab(name) {
   currentTab = name;
-  for (const [tab, box, btn] of [["movies", "tabMovies", "tabMoviesBtn"], ["dance", "tabDance", "tabDanceBtn"], ["color", "tabColor", "tabColorBtn"]]) {
+  for (const [tab, box, btn] of [["movies", "tabMovies", "tabMoviesBtn"], ["dance", "tabDance", "tabDanceBtn"], ["color", "tabColor", "tabColorBtn"], ["apps", "tabApps", "tabAppsBtn"]]) {
     $(box).hidden = tab !== name;
     $(btn).classList.toggle("on", tab === name);
   }
   if (name === "dance") refreshDance().catch(() => {});
   if (name === "color") refreshColoring().catch(() => {});
+  if (name === "apps") refreshApps().catch(oops);
 }
 $("tabMoviesBtn").onclick = () => showTab("movies");
 $("tabDanceBtn").onclick = () => showTab("dance");
 $("tabColorBtn").onclick = () => showTab("color");
+$("tabAppsBtn").onclick = () => showTab("apps");
+
+// ---- Apps: the carousel editor -------------------------------------------------------------------
+// The running Android's apps (the kid on screen's), through Tablet Home.
+const APPS_DOWN = "The tablet isn't answering. Its apps can be changed while a kid is logged in (or parent mode is open).";
+function showApps(r) {
+  if (!r) { $("appsWhose").textContent = ""; $("appsItems").replaceChildren(el("p", "msg", APPS_DOWN)); return; }
+  $("appsWhose").textContent = r.whose ? "(" + r.whose + "'s tablet)" : "";
+  const apps = [...r.apps].sort((a, b) => (b.on - a.on) || a.label.localeCompare(b.label));
+  $("appsItems").replaceChildren(...apps.map((a) => {
+    const sw = el("label", "switch");
+    const box = el("input"); box.type = "checkbox"; box.checked = a.on; box.setAttribute("aria-label", "On the home screen: " + a.label);
+    sw.append(box, el("span"));
+    box.onchange = async () => {
+      box.disabled = true;
+      try {
+        const res = (await api("POST", "apps", {pkg: a.pkg, on: box.checked})).result;
+        if (!res) throw new Error(APPS_DOWN);
+        toast(box.checked ? a.label + " is on the home screen" : a.label + " is off the home screen");
+        showApps(res);
+      } catch (e) { box.checked = !box.checked; box.disabled = false; oops(e); }
+    };
+    const end = el("div", "buttons"); end.style.margin = "0"; end.style.flex = "none";
+    if (a.removable) {
+      const rm = el("button", "link", "Uninstall");
+      rm.onclick = async () => {
+        if (!await confirmBox("Uninstall “" + a.label + "”?", "It's removed from the tablet. You can install it again from Google Play.", "Uninstall", true)) return;
+        busy(rm, async () => {
+          const res = (await api("POST", "apps", {pkg: a.pkg, remove: true})).result;
+          if (!res) throw new Error("It couldn't be uninstalled. " + APPS_DOWN);
+          toast("Uninstalled " + a.label); showApps(res);
+        });
+      };
+      end.append(rm);
+    }
+    end.append(sw);
+    const row = listRow("data:image/png;base64," + a.icon, false, a.label, a.on ? "On the home screen" : "Off", end);
+    row.querySelector("img").style.cssText = "width:44px;height:44px;border-radius:10px;background:none";
+    return row;
+  }));
+}
+async function refreshApps() {
+  $("appsItems").replaceChildren(el("p", "msg", "Asking the tablet…"));
+  showApps((await api("GET", "apps")).result);
+}
+$("appsRefresh").onclick = () => busy($("appsRefresh"), refreshApps);
+$("playBtn").onclick = () => {
+  const q = $("playQ").value.trim();
+  window.open("https://play.google.com/store/" + (q ? "search?c=apps&q=" + encodeURIComponent(q) : "apps/category/FAMILY"), "_blank", "noopener");
+};
+$("playQ").addEventListener("keydown", (e) => { if (e.key === "Enter") $("playBtn").click(); });
 
 // ---- Dance -------------------------------------------------------------------------------------
 const minutes = (sec) => Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
