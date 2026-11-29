@@ -95,6 +95,10 @@ lands straight in their own Android; nothing else on the PC is reachable.
   - **Lists**, per kid for Movies & TV and Dance, plus the shared **coloring
     pages**. Pages come from a search of Crayola's free coloring pages, or any
     picture added by link or file upload (PNG, JPG, GIF, WebP, SVG).
+  - **Apps**: switch apps on or off the kid's home screen, uninstall ones you
+    added, and search Google Play to install new ones from your phone
+    ("Install" on the tablet, listed as WayDroid). Works while a kid is
+    logged in.
   - **Activity**:
     - **This week**: minutes per day against last week, and what was watched
       and opened most.

@@ -42,8 +42,15 @@ gitignored.)
 - **Tablet Home** (`android/tablet-home`): device owner, lock task, the carousel,
   parent mode (`persist.waydroid.tablet_mode=parent`), floating home bubble,
   theme picker, the sleeping screen (polls the bridge's `/api/allowed`), the
-  screen-sleep overlay (`ScreenReceiver`) and the kid volume (`VolumeReceiver`).
-  Both receivers require the DUMP permission (shell/system only).
+  screen-sleep overlay (`ScreenReceiver`), the kid volume (`VolumeReceiver`)
+  and the web page's carousel editor (`AppsReceiver`: every launchable app
+  with a 64 px icon as base64 JSON in the result data; switches one in or
+  out). These receivers require the DUMP permission (shell/system only);
+  the bridge reaches them through root `.path` helpers (`tablet-volume`,
+  `tablet-apps`, which also uninstalls an app the parent added: `pm list
+  packages -3` only, never `org.tabletos.*`). They talk to whichever Android
+  is running (the kid on screen's), so the page says whose it is. A changed
+  list re-renders the carousel at once (a prefs listener).
 - **Bridge** (`files/tablet-movies-bridge`, Python, user `tablet-movies`, port
   8766): Movies & TV, Dance, themes, schedules, history and the parents' web
   page (`files/movies-portal.html`). Android reaches it at 192.168.240.1;
