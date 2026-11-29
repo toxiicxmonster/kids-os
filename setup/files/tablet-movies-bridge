@@ -2134,7 +2134,8 @@ def tablet_apps(what="get", pkg=""):
 def current_timezone():
     """The box's time zone (from /etc/localtime), e.g. "America/New_York"."""
     target = os.path.realpath("/etc/localtime")
-    return target.split("/zoneinfo/", 1)[1] if "/zoneinfo/" in target else "UTC"
+    zone = target.split("/zoneinfo/", 1)[1] if "/zoneinfo/" in target else "UTC"
+    return "UTC" if zone in ("Etc/UTC", "Etc/UCT", "Etc/Universal", "Etc/Zulu", "UCT", "Zulu") else zone
 
 
 def timezones():
