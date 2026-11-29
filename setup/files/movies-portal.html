@@ -474,6 +474,16 @@
       </section>
 
       <section class="card">
+        <h2>🕐 Time zone</h2>
+        <div class="field">
+          <label for="tzSel">The tablet's clock</label>
+          <div class="controls"><select id="tzSel" aria-label="Time zone" style="max-width:100%"><option>…</option></select></div>
+        </div>
+        <div class="buttons" id="tzHint" hidden><button id="tzUse" class="primary"></button></div>
+        <p class="msg" id="tzMsg">Bedtimes, the daily limit, "until morning" and the daily restart go by this clock.</p>
+      </section>
+
+      <section class="card">
         <h2>⏻ Power</h2>
         <div class="buttons">
           <button id="restartBtn">🔄 Restart</button>
@@ -588,7 +598,7 @@ function go(name) {
   if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
   window.scrollTo(0, 0);
   if (name === "activity") { loadWeek().catch(() => {}); loadHistory().catch(() => {}); }
-  if (name === "settings") { loadSchedule().catch(() => {}); loadSystem().catch(() => {}); loadDailyRestart().catch(() => {}); loadTvSetup().catch(() => {}); loadJellyfin().catch(() => {}); loadPlex().catch(() => {}); loadPosters().catch(() => {}); }
+  if (name === "settings") { loadSchedule().catch(() => {}); loadSystem().catch(() => {}); loadDailyRestart().catch(() => {}); loadTimezone().catch(() => {}); loadTvSetup().catch(() => {}); loadJellyfin().catch(() => {}); loadPlex().catch(() => {}); loadPosters().catch(() => {}); }
   if (name === "lists") showTab(currentTab);
 }
 document.querySelectorAll("[data-go]").forEach((b) => b.onclick = (e) => { e.preventDefault(); go(b.dataset.go); });
@@ -1371,6 +1381,43 @@ async function saveDailyRestart() {
   } catch (e) { oops(e); }
   loadDailyRestart().catch(() => {});
 }
+// ---- time zone -----------------------------------------------------------------------------------
+const zoneName = (z) => z.replace(/_/g, " ").replace("/", " · ");
+function zoneNow(z) {
+  try { return new Date().toLocaleTimeString([], {timeZone: z, hour: "numeric", minute: "2-digit"}); } catch (e) { return ""; }
+}
+function showTimezone(zone, zones) {
+  if (zones) {
+    $("tzSel").replaceChildren(...zones.map((z) => { const o = el("option", "", zoneName(z)); o.value = z; return o; }));
+  }
+  $("tzSel").value = zone;
+  const now = zoneNow(zone);
+  $("tzMsg").textContent = (now ? "It's " + now + " on the tablet. " : "")
+    + "Bedtimes, the daily limit, “until morning” and the daily restart go by this clock.";
+  // This phone's own zone, if the tablet's is different (a new box starts on UTC).
+  let mine = "";
+  try { mine = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) {}
+  const offer = mine && mine !== zone && [...$("tzSel").options].some((o) => o.value === mine);
+  $("tzHint").hidden = !offer;
+  if (offer) { $("tzUse").textContent = "Use this phone's: " + zoneName(mine); $("tzUse").dataset.zone = mine; }
+}
+async function loadTimezone() {
+  const r = await api("GET", "timezone");
+  showTimezone(r.zone, r.zones);
+}
+async function saveTimezone(zone) {
+  const r = await api("POST", "timezone", {zone});
+  showTimezone(r.zone);
+  toast("Time zone: " + zoneName(r.zone) + " ✓");
+  loadSchedule().catch(() => {});
+}
+$("tzSel").addEventListener("change", async () => {
+  $("tzSel").disabled = true;
+  try { await saveTimezone($("tzSel").value); } catch (e) { oops(e); loadTimezone().catch(() => {}); }
+  $("tzSel").disabled = false;
+});
+$("tzUse").onclick = () => busy($("tzUse"), () => saveTimezone($("tzUse").dataset.zone));
+
 $("rebootOn").addEventListener("change", saveDailyRestart);
 $("rebootTime").addEventListener("change", saveDailyRestart);
 $("restartBtn").onclick = () => power("restart");

@@ -68,7 +68,10 @@ gitignored.)
   use (a kid on screen with the screen awake in tablet time, the parent on the
   desktop, a stream fetched in the last 2 min), for up to 3 h, else not that
   day; a box booted after that day's time counts as done
-  (`daily-restart-last`). Minute-by-minute usage, history, TV
+  (`daily-restart-last`). Settings also sets the box's time zone (root
+  `tablet-timezone`, .path unit, `timedatectl`; schedules go by local time,
+  and an installed box starts on UTC, so the Dell's bedtimes ran 5 h early
+  until 2026-11-28); the bridge switches its own clock with `TZ` + `tzset`. Minute-by-minute usage, history, TV
   volumes and loudness live in their own files (config writes re-trigger the
   login-screen sync). Usage isn't counted while the screen sleeps
   (`tablet-parent-switch` keeps `/var/lib/tablet-movies/screen-dark`, "<idle

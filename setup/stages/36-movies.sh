@@ -122,6 +122,27 @@ Type=oneshot
 ExecStart=/usr/local/sbin/tablet-apps --request
 EOF
 
+# The portal's time zone (Settings): the same way, to timedatectl.
+install -m 755 "$TABLET_DIR/files/tablet-timezone" /usr/local/sbin/tablet-timezone
+cat > /etc/systemd/system/tablet-timezone.path <<'EOF'
+[Unit]
+Description=Kids OS time zone requests from the web portal
+
+[Path]
+PathChanged=/var/lib/tablet-movies/timezone-request
+
+[Install]
+WantedBy=multi-user.target
+EOF
+cat > /etc/systemd/system/tablet-timezone.service <<'EOF'
+[Unit]
+Description=Kids OS time zone from the web portal
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/tablet-timezone --request
+EOF
+
 # An app found Android broken (a hung video decoder): the bridge drops a
 # request, this root helper restarts Android's decoder services ("media") or,
 # if that didn't help, the kid's whole Android ("restart", at most once per
@@ -172,6 +193,6 @@ ExecStart=/usr/local/sbin/tablet-power --request
 EOF
 
 systemctl daemon-reload
-systemctl enable --now tablet-volume.path tablet-apps.path tablet-android-restart.path tablet-power.path
+systemctl enable --now tablet-volume.path tablet-apps.path tablet-timezone.path tablet-android-restart.path tablet-power.path
 systemctl enable tablet-movies-bridge.service
 systemctl restart tablet-movies-bridge.service

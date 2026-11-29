@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# The box's time zone from the parents' web page (Settings): the tablet's
+# schedule, "until morning" and the daily restart all go by it. The bridge has
+# no privileges: it writes "<id> <zone>" to REQUEST, and tablet-timezone.path
+# runs this as root; the answer goes in STATUS ("<id> ok|error").
+#
+#   tablet-timezone <zone>      e.g. America/New_York
+#   tablet-timezone --request   (tablet-timezone.path)
+set -uo pipefail
+
+STATE=/var/lib/tablet-movies
+REQUEST=$STATE/timezone-request
+STATUS=$STATE/timezone-status
+
+set_zone() {
+  local zone=$1
+  [[ $zone =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ && -f /usr/share/zoneinfo/$zone ]] || return 1
+  timedatectl set-timezone "$zone"
+}
+
+if [[ ${1:-} == --request ]]; then
+  read -r id zone _ < "$REQUEST" || exit 0
+  [[ $id =~ ^[0-9a-f]{8}$ ]] || exit 0
+  if set_zone "${zone:-}"; then result=ok; else result=error; fi
+  echo "tablet-timezone: ${zone:-?} $result"
+  printf '%s %s\n' "$id" "$result" > "$STATUS.tmp"
+  chown tablet-movies:tablet-movies "$STATUS.tmp"
+  mv "$STATUS.tmp" "$STATUS"
+  exit 0
+fi
+set_zone "${1:?usage: tablet-timezone <zone>}" || { echo "no such time zone: $1" >&2; exit 1; }
+timedatectl | grep "Time zone"

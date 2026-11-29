@@ -63,6 +63,8 @@ Web portal for the parents' phones (home network only, PIN-protected):
                                 (a plex.tv/link code) and checks it; GET plex-profiles, then
                                 POST plex-profile/<id> picks the profile (and the server)
   GET/POST /api/portal/volume   the kid volume ({"percent": 0-100}), via tablet-volume
+  GET/POST /api/portal/timezone the box's time zone ({"zone"}; GET adds "zones" to pick from),
+                                via tablet-timezone
   GET/POST /api/portal/apps     the carousel editor: the running Android's apps ({"result":
                                 {"apps": [...], "whose"} or null}); POST {"pkg", "on": bool}
                                 or {"pkg", "remove": true}, via tablet-apps
@@ -2129,6 +2131,49 @@ def tablet_apps(what="get", pkg=""):
     return None
 
 
+def current_timezone():
+    """The box's time zone (from /etc/localtime), e.g. "America/New_York"."""
+    target = os.path.realpath("/etc/localtime")
+    return target.split("/zoneinfo/", 1)[1] if "/zoneinfo/" in target else "UTC"
+
+
+def timezones():
+    """Places to choose from: "Area/City" zones, plus UTC."""
+    import zoneinfo
+    skip = ("Etc/", "SystemV/", "posix/", "right/")
+    return sorted(z for z in zoneinfo.available_timezones() if "/" in z and not z.startswith(skip)) + ["UTC"]
+
+
+def use_timezone(zone):
+    """Switch this process's clock to the zone (the schedules and the daily
+    restart go by local time; without this it kept the one it started with)."""
+    os.environ["TZ"] = zone
+    time.tzset()
+
+
+def set_timezone(zone):
+    """The box's time zone (the web page), via the root tablet-timezone
+    (.path unit, timedatectl). True once it's set."""
+    if zone not in timezones():
+        raise ValueError("no such time zone")
+    request_id = secrets.token_hex(4)
+    (STATE / "timezone-request").write_text(f"{request_id} {zone}\n")
+    end = time.time() + 15
+    while time.time() < end:
+        time.sleep(0.3)
+        try:
+            answer_id, result = (STATE / "timezone-status").read_text().split()
+        except (FileNotFoundError, ValueError):
+            continue
+        if answer_id == request_id:
+            if result != "ok":
+                return False
+            use_timezone(zone)
+            print(f"time zone: {zone}", flush=True)
+            return True
+    return False
+
+
 def power_request(action, by="the web page"):
     """Restart or shut down the box (the web page): passed to the root helper
     tablet-power (via its .path unit), which lets a running update finish
@@ -3348,6 +3393,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 airplay_pair_cancel()
                 return self.reply(200, {"result": "cancelled"})
             return self.reply(200, airplay_pair_start(str(body.get("what") or "airplay")))
+        if authed and route == ("GET", "timezone"):
+            return self.reply(200, {"zone": current_timezone(), "zones": timezones()})
+        if authed and route == ("POST", "timezone"):
+            if not set_timezone(str(self.body_json().get("zone") or "")):
+                raise ValueError("The time zone couldn't be changed")
+            return self.reply(200, {"zone": current_timezone()})
         if authed and route == ("GET", "apps"):
             return self.reply(200, {"result": tablet_apps()})
         if authed and route == ("POST", "apps"):
