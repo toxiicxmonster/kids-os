@@ -254,6 +254,7 @@
         <button id="tabMoviesBtn" class="on">🎬 Movies &amp; TV</button>
         <button id="tabDanceBtn">💃 Dance</button>
         <button id="tabColorBtn">🖍️ Coloring</button>
+        <button id="tabGamesBtn">🎮 Games</button>
         <button id="tabAppsBtn">📱 Apps</button>
       </div>
 
@@ -313,9 +314,11 @@
             <input id="cq" type="search" placeholder="Try: cat, truck, dinosaur" enterkeyhint="search">
             <button class="primary" id="cSearchBtn">Search</button>
           </div>
+          <div class="buttons"><button id="cBlueyBtn">🐶 Bluey sheets</button></div>
           <div id="cResults" class="pages"></div>
           <p class="msg">Tap a picture to add it. From <a href="https://www.crayola.com/free-coloring-pages" target="_blank" rel="noopener">Crayola's
-            free coloring pages</a> (personal use; downloaded to the tablet only). Big simple shapes work best for little fingers.</p>
+            free coloring pages</a> and <a href="https://www.bluey.tv/colouring/" target="_blank" rel="noopener">bluey.tv's free
+            colouring sheets</a> (personal use; downloaded to the tablet only). Big simple shapes work best for little fingers.</p>
           <details>
             <summary>Add your own picture</summary>
             <div class="search" style="margin-top:8px">
@@ -331,6 +334,29 @@
           <h2>Pages in Paint <span id="colorCount" class="sub"></span></h2>
           <div id="colorItems" class="pages"><p class="msg">Loading…</p></div>
           <p class="msg">Shared by all the kids, and kept on the tablet so they work without internet. Tap ✕ to take one off.</p>
+        </section>
+      </div>
+
+      <div id="tabGames" hidden>
+        <section class="card">
+          <h2>➕ Add games</h2>
+          <div id="gCatalog" class="pages"><p class="msg">Loading…</p></div>
+          <p class="msg">Tap a game to add it. The free games on <a href="https://www.bluey.tv/play/" target="_blank" rel="noopener">bluey.tv</a>
+            (they run from the BBC's CBeebies site, with no ads). In the Games app each one is locked to its own site:
+            no links out, and only 🏠 leaves it.</p>
+          <details>
+            <summary>Add a game by its link</summary>
+            <div class="search" style="margin-top:8px">
+              <input id="gUrl" placeholder="bluey.tv/play/… or the game's https:// link" inputmode="url">
+              <button class="primary" id="gUrlBtn">Add</button>
+            </div>
+            <p class="msg" id="gUrlMsg">A game that plays in a web browser. Only add games you trust: it opens just as the link does.</p>
+          </details>
+        </section>
+        <section class="card">
+          <h2>Games in the Games app <span id="gameCount" class="sub"></span></h2>
+          <div id="gameItems" class="pages"><p class="msg">Loading…</p></div>
+          <p class="msg">Shared by all the kids. They need the internet to play. Tap ✕ to take one off.</p>
         </section>
       </div>
 
@@ -1056,17 +1082,19 @@ $("nfBtn").onclick = () => busy($("nfBtn"), async () => {
 let currentTab = "movies";
 function showTab(name) {
   currentTab = name;
-  for (const [tab, box, btn] of [["movies", "tabMovies", "tabMoviesBtn"], ["dance", "tabDance", "tabDanceBtn"], ["color", "tabColor", "tabColorBtn"], ["apps", "tabApps", "tabAppsBtn"]]) {
+  for (const [tab, box, btn] of [["movies", "tabMovies", "tabMoviesBtn"], ["dance", "tabDance", "tabDanceBtn"], ["color", "tabColor", "tabColorBtn"], ["games", "tabGames", "tabGamesBtn"], ["apps", "tabApps", "tabAppsBtn"]]) {
     $(box).hidden = tab !== name;
     $(btn).classList.toggle("on", tab === name);
   }
   if (name === "dance") refreshDance().catch(() => {});
   if (name === "color") refreshColoring().catch(() => {});
+  if (name === "games") refreshGames().catch(() => {});
   if (name === "apps") refreshApps().catch(oops);
 }
 $("tabMoviesBtn").onclick = () => showTab("movies");
 $("tabDanceBtn").onclick = () => showTab("dance");
 $("tabColorBtn").onclick = () => showTab("color");
+$("tabGamesBtn").onclick = () => showTab("games");
 $("tabAppsBtn").onclick = () => showTab("apps");
 
 // ---- Apps: the carousel editor -------------------------------------------------------------------
@@ -1203,6 +1231,7 @@ async function colorSearch() {
   }
 }
 $("cSearchBtn").onclick = colorSearch;
+$("cBlueyBtn").onclick = () => { $("cq").value = "bluey"; colorSearch(); };
 $("cq").onkeydown = (e) => { if (e.key === "Enter") colorSearch(); };
 $("cUrlBtn").onclick = () => busy($("cUrlBtn"), async () => {
   const url = $("cUrl").value.trim();
@@ -1235,6 +1264,44 @@ $("cFile").onchange = async () => {
   $("cFile").value = "";
   refreshColoring().catch(() => {});
 };
+
+// ---- Games: web games for the Games app ----------------------------------------------------------
+function gamePic(g) { return g.picture ? "/api/portal/game-thumb/" + g.id : "data:image/svg+xml," + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 3"><rect width="4" height="3" fill="#e3f2fd"/><text x="2" y="2" font-size="1.4" text-anchor="middle">🎮</text></svg>'); }
+async function refreshGames() {
+  const r = await api("GET", "games");
+  $("gameCount").textContent = "(" + r.games.length + ")";
+  const box = $("gameItems");
+  if (!r.games.length) box.replaceChildren(el("p", "msg", "None yet: add some above."));
+  else box.replaceChildren(...r.games.map((g) => pageTile({...g, picture: !!g.image}, gamePic({...g, picture: !!g.image}), async (tile) => {
+    if (!await confirmBox("Remove “" + g.title + "”?", "It comes off the Games app for all the kids.", "Remove", true)) return;
+    tile.style.opacity = .4;
+    try { await api("DELETE", "games/" + g.id); toast("Removed"); } catch (e) { oops(e); }
+    refreshGames().catch(() => {});
+  }, true)));
+  const cat = $("gCatalog");
+  try {
+    const c = await api("GET", "games-catalog");
+    cat.replaceChildren(...c.games.map((g) => pageTile(g, gamePic(g), async (tile) => {
+      if (tile.classList.contains("chosen") || tile.dataset.busy) return;
+      tile.dataset.busy = 1; tile.style.opacity = .5;
+      try { await api("POST", "games/" + g.id); toast("Added “" + g.title + "” 🎮"); refreshGames().catch(() => {}); }
+      catch (e) { oops(e); }
+      tile.style.opacity = 1; delete tile.dataset.busy;
+    })));
+  } catch (e) {
+    if (e.message !== "locked") cat.replaceChildren(el("p", "msg error", "Couldn't get bluey.tv's games: " + e.message));
+  }
+}
+$("gUrlBtn").onclick = () => busy($("gUrlBtn"), async () => {
+  const url = $("gUrl").value.trim();
+  if (!url) { toast("Paste a link first", true); return; }
+  $("gUrlMsg").textContent = "Looking it up…";
+  try { await api("POST", "game-link", {url}); }
+  catch (e) { $("gUrlMsg").textContent = e.message; return; }
+  $("gUrl").value = ""; $("gUrlMsg").textContent = "Added ✓"; toast("Game added 🎮");
+  refreshGames().catch(() => {});
+});
 
 // ---- activity: this week --------------------------------------------------------------------
 async function loadWeek() {

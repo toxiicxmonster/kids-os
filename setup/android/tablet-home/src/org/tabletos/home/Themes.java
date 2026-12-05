@@ -104,6 +104,30 @@ final class Themes {
         });
     }
 
+    /**
+     * The Games app's tile picture (its first game's own picture, kept on the host);
+     * delivered on the main thread, null if there isn't one.
+     */
+    static void gamesTile(Consumer<android.graphics.Bitmap> done) {
+        io.execute(() -> {
+            android.graphics.Bitmap picture = null;
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(BRIDGE + "/games-tile").openConnection();
+                c.setConnectTimeout(4000);
+                c.setReadTimeout(30000);  // downloaded from bluey.tv the first time
+                if (c.getResponseCode() == 200) {
+                    try (InputStream in = c.getInputStream()) {
+                        picture = BitmapFactory.decodeStream(in);
+                    }
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "no Games tile picture", e);
+            }
+            android.graphics.Bitmap result = picture;
+            ui.post(() -> done.accept(result));
+        });
+    }
+
     private static String request(String method, String path) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(BRIDGE + path).openConnection();
         c.setRequestMethod(method);

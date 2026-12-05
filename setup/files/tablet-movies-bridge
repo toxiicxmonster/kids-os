@@ -28,6 +28,8 @@ Kid endpoints (anyone on the Waydroid network):
   GET  /api/dance               the Dance app's songs; GET /api/dance-thumb/<id> a picture
   POST /api/dance-play/<id,...> play the songs on the TV (YouTube), one after another
   GET  /api/coloring            the Paint app's coloring pages; GET /api/coloring-page/<id> one (PNG)
+  GET  /api/games               the Games app's web games ({"id", "title", "url"}); GET
+                                /api/game-thumb/<id> a game's picture; GET /api/games-tile the first one's (Tablet Home's tile)
   GET  /api/allowed             may the logged-in kid use the tablet now (bedtime/limits)
   POST /api/activity?title=     the kid opened an app (for the parents' history)
 Lists, schedules and history are per kid (the kidsos-kids group); kid routes use
@@ -87,10 +89,14 @@ Web portal for the parents' phones (home network only, PIN-protected):
   GET  /api/portal/coloring     the coloring pages; GET coloring-search?q= (Openclipart),
                                 POST/DELETE /api/portal/coloring/<id> ({"title"}) add/remove,
                                 POST coloring-url {"url", "title"}, POST coloring-upload?title=
-                                (the picture file as the body)
+                                (the picture file as the body). "bluey" searches bluey.tv's sheets
+  GET  /api/portal/games        the Games app's games; GET games-catalog (bluey.tv's free games),
+                                POST/DELETE /api/portal/games/<id>, POST game-link {"url"},
+                                GET game-thumb/<id>
 """
 import base64
 import collections.abc
+import concurrent.futures
 import copy
 import datetime
 import grp
@@ -116,6 +122,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -2732,9 +2739,238 @@ def openclipart(path, timeout=30):
 def coloring_id(pid):
     """An Openclipart picture number, "c-" + a Crayola page's name, or "u" + 12
     hex digits for a page the parents added from a link or a file."""
-    if not re.fullmatch(r"\d{1,9}|u[0-9a-f]{12}|c-[a-z0-9][a-z0-9.-]{1,150}", pid or ""):
+    if not re.fullmatch(r"\d{1,9}|u[0-9a-f]{12}|[cb]-[a-z0-9][a-z0-9.-]{1,150}", pid or ""):
         raise ValueError("not a coloring page")
     return pid
+
+
+# ---- bluey.tv: free colouring sheets and browser games (personal use: on this box only) ----
+# The show's official site gives away printable colouring sheets (PDFs) and has
+# free games that run from the BBC's CBeebies site. The box downloads them for
+# this family's own use, like Crayola's pages: never committed or shipped.
+
+BLUEY = "https://www.bluey.tv"
+BLUEY_SHEETS = STATE / "bluey-sheets.json"  # colouring sheets: id -> PDF link, title, group
+BLUEY_GAMES = STATE / "bluey-games.json"    # the free games on bluey.tv/play
+bluey_lock = threading.Lock()
+
+
+def bluey(path_or_url, timeout=30):
+    url = path_or_url if path_or_url.startswith("http") else BLUEY + path_or_url
+    return fetch(url, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) KidsOS"},
+                 timeout=timeout, raw=True)
+
+
+def bluey_cached(file, build):
+    """A list from bluey.tv, kept for a week (a stale one if the site can't be reached)."""
+    with bluey_lock:
+        try:
+            cached = json.loads(file.read_text())
+            if time.time() - cached["at"] < 7 * 86400 and cached["items"]:
+                return cached["items"]
+        except (FileNotFoundError, ValueError, KeyError):
+            cached = None
+        try:
+            items = build()
+        except OSError:
+            if cached:
+                return cached["items"]
+            raise
+        STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+        file.write_text(json.dumps({"at": time.time(), "items": items}))
+        return items
+
+
+def bluey_links(page, pattern):
+    """Links on a bluey.tv page that match (absolute or not, slashes escaped in scripts or not)."""
+    page = page.replace("\\/", "/")
+    return list(dict.fromkeys(re.findall(r"(?:https://www\.bluey\.tv)?(" + pattern + ")", page)))
+
+
+def bluey_sheet_id(pdf_path):
+    """ "/wp-content/uploads/2023/12/Muffin-and-Socks.pdf" -> "b-2023-12-muffin-and-socks"."""
+    m = re.search(r"/uploads/(\d{4})/(\d{2})/(.+)\.(?:pdf|png|jpe?g)$", pdf_path, re.I)
+    if not m:
+        raise ValueError("not a bluey.tv colouring sheet")
+    stem = re.sub(r"(?i)\.pdf$", "", m[3])
+    slug = re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-")[:120] or "sheet"
+    return f"b-{m[1]}-{m[2]}-{slug}"
+
+
+def bluey_sheet_title(pdf_path, group):
+    stem = urllib.parse.unquote(pdf_path.rsplit("/", 1)[-1])
+    stem = re.sub(r"(?i)(\.pdf)+$|\.(png|jpe?g)$", "", stem)
+    stem = re.sub(r"(?i)[-_ ]*(colou?ring[-_ ]*sheet|compressed|v\d+|_\d+)\b", "", stem)
+    words = re.sub(r"[-_]+", " ", stem).strip()
+    if not words or re.fullmatch(r"(?i)(scene|page|sheet)?\s*\d*", words):
+        words = f"{group} {words}".strip()
+    return ("Bluey: " + words[:1].upper() + words[1:])[:60]
+
+
+def bluey_make_sheets(slug):
+    """The sheets (PDFs, or pictures to download) on one bluey.tv/make/ page."""
+    page = bluey(f"/make/{slug}/").decode(errors="replace")
+    group = re.sub(r"-colou?ring-sheets?$|^colou?r-(in-)?(your-own-)?", "", slug).replace("-", " ").strip()
+    files = bluey_links(page, r"/wp-content/uploads/\d{4}/\d{2}/[^\"'<>\s?#]+\.(?:pdf|PDF)")
+    if not files:  # some pages offer pictures to download instead of a PDF
+        files = [f for f in bluey_links(page, r"/wp-content/uploads/\d{4}/\d{2}/[^\"'<>\s?#]+\.(?:png|jpe?g)")
+                 if re.search(r"(?i)colou?r", f) and not re.search(r"-\d+x\d+\.", f)]
+    return [{"id": bluey_sheet_id(f), "url": BLUEY + f, "title": bluey_sheet_title(f, group), "group": group}
+            for f in files]
+
+
+def bluey_sheets():
+    """Every free colouring sheet on bluey.tv/colouring (its /make/ pages), kept a week."""
+    def build():
+        page = bluey("/colouring/").decode(errors="replace")
+        slugs = [s.split("/")[2] for s in bluey_links(page, r"/make/[a-z0-9-]+/")]
+        sheets, seen = [], set()
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            for found in pool.map(lambda s: bluey_make_sheets(s) if re.search(r"colou?r", s) else [], slugs):
+                for s in found:
+                    if s["id"] not in seen:
+                        seen.add(s["id"])
+                        sheets.append(s)
+        if not sheets:
+            raise OSError("no colouring sheets found on bluey.tv")
+        return sheets
+    return bluey_cached(BLUEY_SHEETS, build)
+
+
+def bluey_sheet(pid):
+    for s in bluey_sheets():
+        if s["id"] == pid:
+            return s
+    raise KeyError(pid)
+
+
+def pdf_page_image(data):
+    """A PDF's first page as a PNG (pdftoppm, from poppler-utils)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        src = pathlib.Path(tmp) / "in.pdf"
+        src.write_bytes(data)
+        out = subprocess.run(["pdftoppm", "-png", "-r", "150", "-f", "1", "-l", "1", "-singlefile",
+                              str(src), str(pathlib.Path(tmp) / "page")], capture_output=True, timeout=120)
+        page = pathlib.Path(tmp) / "page.png"
+        if out.returncode or not page.exists():
+            raise ValueError("couldn't read that PDF")
+        return page.read_bytes()
+
+
+def bluey_image(pid):
+    data = bluey(bluey_sheet(pid)["url"], timeout=60)
+    return pdf_page_image(data) if data[:5] == b"%PDF-" else data
+
+
+def bluey_search(q):
+    """Bluey sheets for a search: all of them for "bluey" (or "colouring"), else
+    the ones whose title or group has every other word."""
+    noise = {"bluey", "colouring", "coloring", "sheet", "sheets", "page", "pages"}
+    words = [w for w in re.findall(r"[a-z0-9]+", (q or "").lower())]
+    wanted = [w for w in words if w not in noise]
+    if not wanted and not any(w in ("bluey",) for w in words):
+        return []
+    found = [s for s in bluey_sheets()
+             if all(w in f"{s['title']} {s['group']}".lower() for w in wanted)]
+    return [{"id": s["id"], "title": s["title"]} for s in found[:96]]
+
+
+def bluey_games():
+    """The free games on bluey.tv/play: each one's page holds the game's own
+    address (data-game-launcher-src, a CBeebies embed) and a picture."""
+    def build():
+        page = bluey("/play/").decode(errors="replace")
+        games = []
+        for link in bluey_links(page, r"/play/[a-z0-9-]+/"):
+            slug = link.split("/")[2]
+            if slug.startswith("how-to-") or slug in ("lets-play-app",):
+                continue
+            try:
+                game = bluey("/play/" + slug + "/").decode(errors="replace")
+            except OSError as e:
+                print(f"bluey.tv game {slug}: {e!r}", flush=True)
+                continue
+            src = re.search(r'data-game-launcher-src="(https://[^"]+)"', game)
+            if not src:
+                continue  # a quiz, an app or a how-to: not a game that plays here
+            title = re.search(r'<meta property="og:title" content="([^"]+)"', game) \
+                or re.search(r"<title>([^<]+)</title>", game)
+            title = html.unescape(title[1]) if title else slug.replace("-", " ")
+            title = re.sub(r"(?i)^play:\s*|\s*[-|].*$", "", title).strip()[:60] or slug
+            image = re.search(r'<meta property="og:image" content="(https://[^"]+)"', game)
+            games.append({"id": game_id(html.unescape(src[1])), "url": html.unescape(src[1]),
+                          "title": title, "image": image[1] if image else None,
+                          "page": f"{BLUEY}/play/{slug}/"})
+        if not games:
+            raise OSError("no games found on bluey.tv")
+        return games
+    return bluey_cached(BLUEY_GAMES, build)
+
+
+# ---- Games (the Games app): web games the parents approved --------------------------------
+
+GAME_THUMBS = STATE / "game-thumbs"
+
+
+def game_id(url):
+    return "g" + hashlib.sha256(url.encode()).hexdigest()[:10]
+
+
+def game_check_id(gid):
+    if not re.fullmatch(r"g[0-9a-f]{10}", gid or ""):
+        raise ValueError("not a game")
+    return gid
+
+
+def game_from_url(url, title=None):
+    """A game from a link: a bluey.tv/play page (its game inside), or the game's own address."""
+    url = (url or "").strip()
+    if not re.match(r"https://[^/\s]+\.[^/\s]+", url, re.I):
+        raise ValueError("paste a link that starts with https://")
+    m = re.search(r"bluey\.tv/play/([a-z0-9-]+)", url)
+    if m:
+        for g in bluey_games():
+            if g["page"].rstrip("/").endswith("/" + m[1]):
+                return dict(g)
+        raise ValueError("that bluey.tv page has no game that plays in a browser")
+    for g in bluey_games():
+        if g["url"] == url:
+            return dict(g)
+    host = urllib.parse.urlparse(url).hostname or ""
+    return {"id": game_id(url), "url": url, "title": (title or "").strip()[:60] or host, "image": None}
+
+
+def game_add(game):
+    with lock:
+        cfg = load()
+        games = cfg.setdefault("games", [])
+        if not any(g["id"] == game["id"] for g in games):
+            games.append({k: game.get(k) for k in ("id", "url", "title", "image")})
+            save(cfg)
+        return {"id": game["id"], "count": len(games)}
+
+
+def game_thumb(gid):
+    """The game's picture (from its bluey.tv page), kept; a plain card if it has none."""
+    game_check_id(gid)
+    thumb = GAME_THUMBS / f"{gid}.jpg"
+    if not thumb.exists():
+        with lock:
+            game = next((g for g in load().get("games", []) if g["id"] == gid), None)
+        if game is None:
+            game = next((g for g in bluey_games() if g["id"] == gid), None)
+        if not game or not game.get("image"):
+            raise KeyError(gid)
+        from PIL import Image
+        art = Image.open(io.BytesIO(fetch(game["image"], timeout=30, raw=True))).convert("RGB")
+        art.thumbnail((640, 640))
+        out = io.BytesIO()
+        art.save(out, "JPEG", quality=85)
+        GAME_THUMBS.mkdir(mode=0o700, parents=True, exist_ok=True)
+        tmp = thumb.with_suffix(f".{threading.get_ident()}.tmp")
+        tmp.write_bytes(out.getvalue())
+        tmp.replace(thumb)
+    return thumb.read_bytes()
 
 
 # ---- Crayola's free coloring pages (personal use: downloaded to this box only) ----------
@@ -2807,6 +3043,8 @@ COLORING_MAX_BYTES = 20_000_000
 def coloring_image(data):
     """Raster image bytes from what the parents gave: PNG/JPEG/GIF/WebP as is,
     SVG drawn by rsvg-convert."""
+    if data[:5] == b"%PDF-":
+        return pdf_page_image(data)
     head = data[:2048].lstrip().lower()
     if head.startswith(b"<?xml") or b"<svg" in head:
         out = subprocess.run(["rsvg-convert", "-w", "2000", "--keep-aspect-ratio"], input=data,
@@ -2827,7 +3065,7 @@ def coloring_add_own(data, title):
     try:
         page = coloring_prepare(coloring_image(data))
     except (OSError, SyntaxError) as e:  # PIL: not an image it knows
-        raise ValueError("that isn't a picture (PNG, JPG, GIF, WebP or SVG)") from e
+        raise ValueError("that isn't a picture (PNG, JPG, GIF, WebP, SVG or PDF)") from e
     pid = "u" + hashlib.sha256(page).hexdigest()[:12]
     COLORING.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = COLORING / f"{pid}.png"
@@ -2859,6 +3097,22 @@ def coloring_from_url(url, title):
                 pages.append({"id": pid, "title": (title or "").strip()[:60] or crayola_title(c[1])})
                 save(cfg)
             return {"id": pid, "count": len(pages)}
+    b = re.search(r"bluey\.tv(/wp-content/uploads/\d{4}/\d{2}/[^?#\s]+)", url)
+    mk = re.search(r"bluey\.tv/make/([a-z0-9-]+)", url)
+    if b or mk:
+        found = [s for s in bluey_sheets() if s["url"].endswith(b[1])] if b else bluey_make_sheets(mk[1])
+        if not found:
+            raise ValueError("no colouring sheet found at that bluey.tv link")
+        for sheet in found:
+            coloring_file(sheet["id"])
+        with lock:
+            cfg = load()
+            pages = cfg.setdefault("coloring", [])
+            for sheet in found:
+                if not any(p["id"] == sheet["id"] for p in pages):
+                    pages.append({"id": sheet["id"], "title": (title or "").strip()[:60] or sheet["title"]})
+            save(cfg)
+            return {"id": found[0]["id"], "count": len(pages), "added": len(found)}
     m = re.search(r"openclipart\.org/(?:detail|image/\d+px|download)/(\d+)", url)
     if m:
         coloring_file(m[1])
@@ -2912,7 +3166,7 @@ def coloring_file(pid):
         if pid.startswith("u"):
             raise KeyError(pid)  # the parents' own page, and its file is gone
         COLORING.mkdir(mode=0o700, parents=True, exist_ok=True)
-        art = crayola_image(pid[2:]) if pid.startswith("c-") else openclipart(f"/image/2000px/{pid}")
+        art = crayola_image(pid[2:]) if pid.startswith("c-") else bluey_image(pid) if pid.startswith("b-")             else openclipart(f"/image/2000px/{pid}")
         data = coloring_prepare(art)
         tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
         tmp.write_bytes(data)
@@ -2921,8 +3175,16 @@ def coloring_file(pid):
 
 
 def coloring_search(q):
-    """Pages for the parents to choose from: Crayola's free coloring pages."""
-    return crayola_search((q or "").strip()[:60])
+    """Pages for the parents to choose from: bluey.tv's free colouring sheets
+    (for "bluey"), then Crayola's free coloring pages."""
+    q = (q or "").strip()[:60]
+    try:
+        found = bluey_search(q)
+    except OSError as e:
+        print(f"bluey.tv sheets: {e!r}", flush=True)
+        found = []
+    rest = [w for w in re.findall(r"[a-z0-9]+", q.lower()) if w != "bluey"]
+    return found + (crayola_search(" ".join(rest)) if rest or not found else [])
 
 
 def coloring_thumb(pid):
@@ -2938,6 +3200,7 @@ def coloring_thumb(pid):
     if not thumb.exists():
         from PIL import Image
         art = Image.open(io.BytesIO(crayola_image(pid[2:]) if pid.startswith("c-")
+                                    else bluey_image(pid) if pid.startswith("b-")
                                     else openclipart(f"/image/400px/{pid}"))).convert("RGBA")
         paper = Image.new("RGBA", art.size, "white")
         paper.alpha_composite(art)
@@ -3094,7 +3357,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                           ("GET", "allowed"), ("POST", "activity"), ("GET", "coloring"),
                           ("GET", "coloring-page"), ("POST", "play-local"), ("POST", "dance-local"),
                           ("GET", "hls"), ("POST", "hls-stop"), ("POST", "hls-next"), ("GET", "hls-gain"),
-                          ("POST", "android-fix"),
+                          ("POST", "android-fix"), ("GET", "games"), ("GET", "game-thumb"), ("GET", "games-tile"),
                           ("GET", "android-fix")}
             if route not in kid_routes and not (client.is_loopback or parent_on_desktop()):
                 return self.reply(403, {"error": "parent_only"})
@@ -3157,6 +3420,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 with lock:
                     cfg = view(load())
                 return self.reply(200, poster(cfg, parts[1] if len(parts) > 1 else ""), "image/jpeg")
+            if route == ("GET", "games-tile"):
+                # Tablet Home's tile for the Games app: the first game's own picture.
+                with lock:
+                    games = [g for g in load().get("games", []) if g.get("image")]
+                if not games:
+                    raise KeyError("games-tile")
+                return self.reply(200, game_thumb(games[0]["id"]), "image/jpeg")
+            if route == ("GET", "game-thumb"):
+                # (no config lock: the first time, it's downloaded)
+                return self.reply(200, game_thumb(parts[1] if len(parts) > 1 else ""), "image/jpeg")
             if route == ("GET", "coloring-page"):
                 # (no config lock: the first time, it's downloaded)
                 return self.reply(200, coloring_file(parts[1] if len(parts) > 1 else "").read_bytes(), "image/png")
@@ -3204,6 +3477,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return 200, {"theme": theme_of(cfg, active_kid()), "themes": THEMES}
         if route == ("GET", "coloring"):
             return 200, {"pages": cfg.get("coloring", []), "theme": theme_of(cfg, active_kid())}
+        if route == ("GET", "games"):
+            return 200, {"games": [{k: g.get(k) for k in ("id", "title", "url")} | {"picture": bool(g.get("image"))}
+                                   for g in cfg.get("games", [])],
+                         "theme": theme_of(cfg, active_kid())}
         if route == ("GET", "dance"):
             until = paused_until(cfg)
             return 200, {"songs": [{k: song[k] for k in ("id", "title")} for song in cfg.get("dance", [])],
@@ -3368,6 +3645,36 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 save(cfg)
             (COLORING / f"{arg}.png").unlink(missing_ok=True)
             return self.reply(200, {"count": len(cfg["coloring"])})
+        if authed and route == ("GET", "games"):
+            with lock:
+                return self.reply(200, {"games": load().get("games", [])})
+        if authed and route == ("GET", "games-catalog"):
+            with lock:
+                chosen = {g["id"] for g in load().get("games", [])}
+            return self.reply(200, {"games": [{k: g[k] for k in ("id", "title", "url", "page")}
+                                              | {"chosen": g["id"] in chosen, "picture": bool(g.get("image"))}
+                                              for g in bluey_games()]})
+        if authed and route == ("GET", "game-thumb"):
+            return self.reply(200, game_thumb(arg or ""), "image/jpeg")
+        if authed and route == ("POST", "games"):
+            game = next((g for g in bluey_games() if g["id"] == game_check_id(arg)), None)
+            if game is None:
+                raise KeyError(arg)
+            return self.reply(200, game_add(game))
+        if authed and route == ("POST", "game-link"):
+            body = self.body_json()
+            try:
+                return self.reply(200, game_add(game_from_url(body.get("url"), body.get("title"))))
+            except urllib.error.URLError as e:
+                raise ValueError(f"couldn't reach bluey.tv ({getattr(e, 'reason', e)})") from e
+        if authed and route == ("DELETE", "games"):
+            game_check_id(arg)
+            with lock:
+                cfg = load()
+                cfg["games"] = [g for g in cfg.get("games", []) if g["id"] != arg]
+                save(cfg)
+            (GAME_THUMBS / f"{arg}.jpg").unlink(missing_ok=True)
+            return self.reply(200, {"count": len(cfg["games"])})
         if authed and route == ("GET", "tv-volume"):
             return self.reply(200, tv_volume())
         if authed and route == ("POST", "tv-volume"):

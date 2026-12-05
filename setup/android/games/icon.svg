@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Games app icon: a game pad with a red balloon floating above it, on a sky-blue circle. -->
+  <circle cx="256" cy="256" r="240" fill="#81d4fa" stroke="#0d47a1" stroke-width="16"/>
+  <path d="M318 72c-40 0-70 34-70 76 0 46 36 82 70 92 34-10 70-46 70-92 0-42-30-76-70-76z"
+        fill="#e53935" stroke="#0d47a1" stroke-width="12" stroke-linejoin="round"/>
+  <ellipse cx="292" cy="118" rx="14" ry="24" fill="#fff" opacity=".7" transform="rotate(-25 292 118)"/>
+  <path d="M318 240c-8 20 10 30 0 50" fill="none" stroke="#0d47a1" stroke-width="6" stroke-linecap="round"/>
+  <path d="M118 300c0-28 22-44 50-44h176c28 0 50 16 50 44l14 70c6 32-34 52-58 28l-30-30H192l-30 30c-24 24-64 4-58-28z"
+        fill="#fff" stroke="#0d47a1" stroke-width="14" stroke-linejoin="round"/>
+  <rect x="160" y="300" width="56" height="18" rx="6" fill="#0d47a1"/>
+  <rect x="179" y="281" width="18" height="56" rx="6" fill="#0d47a1"/>
+  <circle cx="330" cy="292" r="15" fill="#43a047"/>
+  <circle cx="362" cy="322" r="15" fill="#fdd835" stroke="#0d47a1" stroke-width="3"/>
+  <circle cx="298" cy="322" r="15" fill="#1e88e5"/>
+  <circle cx="330" cy="352" r="15" fill="#ff6fb5"/>
+</svg>

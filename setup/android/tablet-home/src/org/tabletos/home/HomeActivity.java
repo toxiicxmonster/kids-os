@@ -294,7 +294,7 @@ public class HomeActivity extends Activity {
     /** Our own apps, and ones the owner picked (Khan Academy Kids): each goes into the
      *  carousel once, the first time it's seen (the parent can switch it off). */
     private static final Set<String> BUILT_IN = Set.of("org.tabletos.movies", "org.tabletos.dance",
-            "org.tabletos.paint", "org.khanacademy.khankids");
+            "org.tabletos.paint", "org.tabletos.games", "org.khanacademy.khankids");
     private static final String KEY_SEEN_BUILT_IN = "seen_built_in";
     /** When the kid last opened an app ("used_" + package): the newest goes first in the carousel. */
     private static final String KEY_USED = "used_";
@@ -379,7 +379,7 @@ public class HomeActivity extends Activity {
 
     /** Apps with their own home button; the bubble would just duplicate it. */
     private static final Set<String> HAS_OWN_HOME_BUTTON = Set.of("org.tabletos.movies", "org.tabletos.dance",
-            "org.tabletos.paint");
+            "org.tabletos.paint", "org.tabletos.games");
     private String launchedPkg;
 
     /**
@@ -515,6 +515,23 @@ public class HomeActivity extends Activity {
             icon.setImageDrawable(sharpIcon(ri));
             int iconSize = (int) (tileW * 0.62);
             tile.addView(icon, new LinearLayout.LayoutParams(iconSize, iconSize));
+            if ("org.tabletos.games".equals(pkg)) {
+                // Its first game's own picture (from the game's site, kept on the
+                // host) instead of the icon, rounded; the icon stays if there's none.
+                Themes.gamesTile(picture -> {
+                    if (picture != null) {
+                        icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                        icon.setImageBitmap(picture);
+                        icon.setClipToOutline(true);
+                        icon.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                            @Override
+                            public void getOutline(View view, android.graphics.Outline outline) {
+                                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(28));
+                            }
+                        });
+                    }
+                });
+            }
             TextView label = text(ri.loadLabel(pm).toString(), 26, Color.rgb(0x33, 0x33, 0x33));
             label.setGravity(Gravity.CENTER);
             label.setMaxLines(2);
