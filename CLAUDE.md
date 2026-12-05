@@ -152,12 +152,19 @@ gitignored.)
   link to bluey.tv's own `/blu-library-src`, whose tag.aticdn.net tracker is
   blocked) and cbeebies.com/play's (`cbeebies-games.json`: the page's
   `embed.cbeebies.com/<game>/`; Hey Duggee, Sarah & Duck, Go Jetters, Andy's),
-  the same game once; grouped by `show` on the web page. Pictures are the
-  pages' og:image, kept in `game-thumbs/`. The WebView is locked to the game's
-  host (and subdomains), and pages to the game's own path: other navigations
-  and other hosts' subresources are refused, no pop-ups, downloads, dialogs or
-  permissions; 🏠 closes the game, 🏠 again goes home. Only sources with no ads
-  go in (the lock would strip a site's ads): nick.com (ad-supported),
+  nick.com/games/all-games' Nick Jr. ones (`nick-games.json`, `NICK_SHOWS`
+  prefixes only: no SpongeBob/Loud House/Turtles; the game runs on its own
+  nick.com page, which loaded no ad servers when checked 2026-12-05, and its
+  files also come from assets.nick.com and images.paramount.tech: the game's
+  `sites`) and kids.lego.com's (`lego-games.json`: each page's
+  `minigames.thelegogroup.com/<game>/`), the same game once; grouped by `show`
+  on the web page. Pictures are the pages' og:image, kept in `game-thumbs/`.
+  The WebView is locked to the game's host (and subdomains), and pages to the
+  game's own path; files may also come from the game's `sites`; other
+  navigations and other hosts' subresources are refused, no pop-ups, downloads,
+  dialogs or
+  permissions; 🏠 closes the game, 🏠 again goes home. Only official sources
+  whose game pages have no ads go in (the lock would strip a site's ads):
   NuMuKi/plays.org (unlicensed Disney copies, ads) were declined; PBS Kids and
   Sesame Street are in the PBS KIDS app already. The icon is an original
   balloon + game pad; anything Bluey on screen is the sites' own, fetched to

@@ -85,6 +85,8 @@ public class GamesActivity extends Activity {
     private String gameHost;
     /** Where the game lives on its site: pages outside it (bluey.tv's shop, say) are refused. */
     private String gamePath;
+    /** Other sites the game's files come from (its maker's), never pages. */
+    private List<String> gameSites = new ArrayList<>();
 
     private SoundPool sounds;
     private int popSound;
@@ -258,7 +260,12 @@ public class GamesActivity extends Activity {
 
             String url = g.optString("url");
             String name = g.optString("title");
-            tile.setOnClickListener(v -> tapFeedback(v, () -> openGame(url, name)));
+            List<String> sites = new ArrayList<>();
+            JSONArray more = g.optJSONArray("sites");
+            for (int k = 0; more != null && k < more.length(); k++) {
+                sites.add(more.optString(k));
+            }
+            tile.setOnClickListener(v -> tapFeedback(v, () -> openGame(url, name, sites)));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(tileW, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.leftMargin = i % columns == 0 ? 0 : gap;
             row.addView(tile, lp);
@@ -276,7 +283,7 @@ public class GamesActivity extends Activity {
     // ---- playing a game: a locked-down web view -----------------------------------------
 
     @SuppressLint("SetJavaScriptEnabled")
-    private void openGame(String url, String title) {
+    private void openGame(String url, String title, List<String> sites) {
         if (player != null) {
             return;
         }
@@ -287,6 +294,7 @@ public class GamesActivity extends Activity {
         gameHost = uri.getHost();
         String path = uri.getPath() == null ? "/" : uri.getPath();
         gamePath = path;  // "/bluey-keepy-uppy/", "/blu-library-src"
+        gameSites = new ArrayList<>(sites);  // nick.com's games: "nick.com", "paramount.tech"
         report(title);
 
         player = new FrameLayout(this);
@@ -339,6 +347,7 @@ public class GamesActivity extends Activity {
         player = null;
         gameHost = null;
         gamePath = null;
+        gameSites = new ArrayList<>();
     }
 
     /** The game's own site, or one of its subdomains: nothing else. */
@@ -350,6 +359,23 @@ public class GamesActivity extends Activity {
         }
         return gameHost != null && host != null && "https".equals(scheme)
                 && (host.equals(gameHost) || host.endsWith("." + gameHost));
+    }
+
+    /** For the game's pictures, sounds and scripts: its site, or one its maker also uses. */
+    private boolean gameMayLoad(Uri u) {
+        if (onGameSite(u)) {
+            return true;
+        }
+        String host = u.getHost();
+        if (host == null || !"https".equals(u.getScheme())) {
+            return false;
+        }
+        for (String site : gameSites) {
+            if (!site.isEmpty() && (host.equals(site) || host.endsWith("." + site))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private class LockedClient extends WebViewClient {
@@ -369,7 +395,7 @@ public class GamesActivity extends Activity {
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-            if (onGameSite(request.getUrl())) {
+            if (gameMayLoad(request.getUrl())) {
                 return null;
             }
             // Ads, trackers, other sites: nothing.

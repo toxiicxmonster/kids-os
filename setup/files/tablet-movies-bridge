@@ -2914,8 +2914,8 @@ def bluey_games():
                           "page": f"{BLUEY}/play/{slug}/"})
         if not games:
             raise OSError("no games found on bluey.tv")
-        return [dict(g, show="Bluey") for g in games]
-    return bluey_cached(BLUEY_GAMES, build)
+        return games
+    return [dict(g, show=g.get("show") or "Bluey") for g in bluey_cached(BLUEY_GAMES, build)]
 
 
 CBEEBIES = "https://www.cbeebies.com"
@@ -2953,10 +2953,89 @@ def cbeebies_games():
     return bluey_cached(CBEEBIES_GAMES, build)
 
 
+NICK = "https://www.nick.com"
+NICK_GAMES = STATE / "nick-games.json"
+# Nick Jr. shows only (nick.com also has SpongeBob, Loud House, Turtles...: older kids).
+NICK_SHOWS = {"paw-patrol": "PAW Patrol", "peppa-pig": "Peppa Pig", "bubble-guppies": "Bubble Guppies",
+              "rubble-crew": "Rubble & Crew", "blues-clues": "Blue's Clues", "nickjr": "Nick Jr.",
+              "trivia-nick-jr": "Nick Jr.", "baby-shark": "Baby Shark", "blaze": "Blaze",
+              "abby-hatcher": "Abby Hatcher", "dora": "Dora", "team-umizoomi": "Team Umizoomi",
+              "top-wing": "Top Wing", "santiago": "Santiago of the Seas", "max-ruby": "Max & Ruby",
+              "shimmer-shine": "Shimmer and Shine", "wallykazam": "Wallykazam", "butterbean": "Butterbean's Café"}
+
+
+def nick_games():
+    """Nick Jr.'s free games on nick.com/games: each runs right on its nick.com
+    page (no ads there; its files also come from assets.nick.com and Paramount's
+    image server, so those sites are allowed too)."""
+    def build():
+        page = bluey(NICK + "/games/all-games").decode(errors="replace").replace("\\/", "/")
+        games = []
+        for gid, slug in dict.fromkeys(re.findall(r"/games/([a-z0-9]{6})/([a-z0-9-]+)", page)):
+            show = next((name for prefix, name in NICK_SHOWS.items() if slug.startswith(prefix)), None)
+            if not show:
+                continue
+            url = f"{NICK}/games/{gid}/{slug}"
+            try:
+                game = bluey(url).decode(errors="replace")
+            except OSError as e:
+                print(f"nick.com game {slug}: {e!r}", flush=True)
+                continue
+            title = re.search(r'<meta property="og:title" content="([^"]+)"', game) \
+                or re.search(r"<title>([^<]+)</title>", game)
+            title = html.unescape(title[1]) if title else slug.replace("-", " ")
+            title = re.sub(r"\s*\|\s*Nick.*$", "", title).strip()[:60] or slug
+            image = re.search(r'<meta property="og:image" content="(https://[^"]+)"', game)
+            games.append({"id": game_id(url), "url": url, "title": title, "show": show,
+                          "image": html.unescape(image[1]) if image else None, "page": url,
+                          "sites": ["nick.com", "paramount.tech"]})
+        if not games:
+            raise OSError("no Nick Jr. games found on nick.com")
+        return games
+    return bluey_cached(NICK_GAMES, build)
+
+
+LEGO = "https://kids.lego.com"
+LEGO_GAMES = STATE / "lego-games.json"
+
+
+def lego_games():
+    """LEGO's free games on kids.lego.com: each page runs its game from
+    minigames.thelegogroup.com (no ads)."""
+    def build():
+        page = bluey(LEGO + "/en-us/games").decode(errors="replace").replace("\\u002F", "/")
+        games = []
+        for slug in dict.fromkeys(re.findall(r"/en-us/games/([a-z0-9-]+)", page)):
+            try:
+                game = bluey(f"{LEGO}/en-us/games/{slug}").decode(errors="replace").replace("\\u002F", "/")
+            except OSError as e:
+                print(f"kids.lego.com game {slug}: {e!r}", flush=True)
+                continue
+            src = re.search(r"(https://minigames\.thelegogroup\.com/[a-z0-9-]+/)", game) \
+                or re.search(r"minigames\.thelegogroup\.com/([a-z0-9-]+/)", game)
+            if not src:
+                continue
+            url = src[1] if src[1].startswith("https://") else "https://minigames.thelegogroup.com/" + src[1]
+            title = re.search(r'<meta property="og:title" content="([^"]+)"', game) \
+                or re.search(r"<title>([^<]+)</title>", game)
+            title = html.unescape(title[1]) if title else slug.replace("-", " ")
+            title = re.sub(r"\s*-\s*LEGO\.com.*$", "", title).strip()[:60] or slug
+            image = re.search(r'<meta (?:property|name)="og:image" content="(https://[^"]+)"', game) \
+                or re.search(r'content="(https://[^"]+)" (?:property|name)="og:image"', game)
+            games.append({"id": game_id(url), "url": url, "title": title, "show": "LEGO",
+                          "image": html.unescape(image[1]) if image else None,
+                          "page": f"{LEGO}/en-us/games/{slug}"})
+        if not games:
+            raise OSError("no games found on kids.lego.com")
+        return games
+    return bluey_cached(LEGO_GAMES, build)
+
+
 def games_catalog():
-    """Every game the parents can pick: bluey.tv's, then CBeebies' (the same game once)."""
+    """Every game the parents can pick: bluey.tv's, CBeebies', Nick Jr.'s and
+    LEGO's (the same game once)."""
     games, seen = [], set()
-    for source in (bluey_games, cbeebies_games):
+    for source in (bluey_games, cbeebies_games, nick_games, lego_games):
         try:
             found = source()
         except OSError as e:
@@ -3008,7 +3087,7 @@ def game_add(game):
         cfg = load()
         games = cfg.setdefault("games", [])
         if not any(g["id"] == game["id"] for g in games):
-            games.append({k: game.get(k) for k in ("id", "url", "title", "image")})
+            games.append({k: game.get(k) for k in ("id", "url", "title", "image", "sites") if game.get(k) is not None})
             save(cfg)
         return {"id": game["id"], "count": len(games)}
 
@@ -3560,7 +3639,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if route == ("GET", "coloring"):
             return 200, {"pages": cfg.get("coloring", []), "theme": theme_of(cfg, active_kid())}
         if route == ("GET", "games"):
-            return 200, {"games": [{k: g.get(k) for k in ("id", "title", "url")} | {"picture": bool(g.get("image"))}
+            return 200, {"games": [{k: g.get(k) for k in ("id", "title", "url")}
+                                   | {"picture": bool(g.get("image")), "sites": g.get("sites") or []}
                                    for g in cfg.get("games", [])],
                          "theme": theme_of(cfg, active_kid())}
         if route == ("GET", "dance"):
