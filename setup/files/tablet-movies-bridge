@@ -2805,7 +2805,7 @@ def bluey_sheet_title(pdf_path, group):
     stem = re.sub(r"([a-z])([A-Z])", r"\1 \2", stem)  # CamelCase -> words
     stem = re.sub(r"[-_]+|(?<=[A-Za-z])(?=\d)", " ", stem)
     stem = re.sub(r"(?i)\b(colou?r(ing)?\s*(page|sheet|in)?s?|print\s*out|printable|compressed|updated|header|"
-                  r"final|web|v\d+|\d+)\b", " ", stem)
+                  r"final|web|combined|v\d*|\d+)\b", " ", stem)
     words = re.sub(r"\s+", " ", stem).strip()
     if not words or len(words) < 3 or words.lower() in ("scene", "page", "sheet", "picture", "colouringpage"):
         words = group or "colouring sheet"
