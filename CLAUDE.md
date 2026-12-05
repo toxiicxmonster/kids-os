@@ -144,20 +144,24 @@ gitignored.)
   sheets" button), or a /make/ or PDF link is pasted. PDFs become pictures with
   `pdftoppm` (parents' own PDFs too); a frame most of the way round the page is
   trimmed (`coloring_unframe`). Personal use: on the box only, never committed.
-- **Games** (`android/games`, label "Bluey Games", added 2026-12-05): web games
-  the parents approved (`cfg["games"]`, shared; ids `g<10 hex>` of the URL).
-  The catalog is bluey.tv/play's games (`bluey-games.json`, a week): each page's
-  `data-game-launcher-src` is a CBeebies embed (`embed.cbeebies.com/bluey-...`,
-  self-contained, no ads or trackers) or, for Bluey's Library, a relative link
-  to a page of bluey.tv's own (`/blu-library-src`; its tag.aticdn.net tracker is
-  blocked); pictures are the pages' og:image, kept in `game-thumbs/`. The
-  WebView is locked to the game's host (and subdomains), and pages to the
-  game's own path (so not the rest of bluey.tv): other navigations and
-  other hosts' subresources are refused, no pop-ups, downloads,
-  dialogs or permissions; 🏠 closes the game, 🏠 again goes home. Tablet Home's
-  tile for it shows the first game's picture (`/api/games-tile`), not the icon.
-  No Bluey artwork is drawn or committed: the icon is an original balloon + game
-  pad; anything Bluey on screen is bluey.tv's own, fetched to the box.
+- **Minigames** (`android/games`, org.tabletos.games; was "Bluey Games"; added
+  2026-12-05): web games the parents approved (`cfg["games"]`, shared; ids
+  `g<10 hex>` of the URL). The catalog (`games_catalog`, each source cached a
+  week): bluey.tv/play's games (`bluey-games.json`: each page's
+  `data-game-launcher-src`, a CBeebies embed or, for Bluey's Library, a relative
+  link to bluey.tv's own `/blu-library-src`, whose tag.aticdn.net tracker is
+  blocked) and cbeebies.com/play's (`cbeebies-games.json`: the page's
+  `embed.cbeebies.com/<game>/`; Hey Duggee, Sarah & Duck, Go Jetters, Andy's),
+  the same game once; grouped by `show` on the web page. Pictures are the
+  pages' og:image, kept in `game-thumbs/`. The WebView is locked to the game's
+  host (and subdomains), and pages to the game's own path: other navigations
+  and other hosts' subresources are refused, no pop-ups, downloads, dialogs or
+  permissions; 🏠 closes the game, 🏠 again goes home. Only sources with no ads
+  go in (the lock would strip a site's ads): nick.com (ad-supported),
+  NuMuKi/plays.org (unlicensed Disney copies, ads) were declined; PBS Kids and
+  Sesame Street are in the PBS KIDS app already. The icon is an original
+  balloon + game pad; anything Bluey on screen is the sites' own, fetched to
+  the box, never committed.
 - **Jellyfin** (next to Plex; either or both): linked with a Jellyfin user's
   name and password (web page Settings, `--jellyfin <server> <user>`); only the
   token is kept (`cfg["jellyfin"]`). Its titles are `jf<item id>` on the

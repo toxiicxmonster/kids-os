@@ -29,7 +29,7 @@ Kid endpoints (anyone on the Waydroid network):
   POST /api/dance-play/<id,...> play the songs on the TV (YouTube), one after another
   GET  /api/coloring            the Paint app's coloring pages; GET /api/coloring-page/<id> one (PNG)
   GET  /api/games               the Games app's web games ({"id", "title", "url"}); GET
-                                /api/game-thumb/<id> a game's picture; GET /api/games-tile the first one's (Tablet Home's tile)
+                                /api/game-thumb/<id> a game's picture
   GET  /api/allowed             may the logged-in kid use the tablet now (bedtime/limits)
   POST /api/activity?title=     the kid opened an app (for the parents' history)
 Lists, schedules and history are per kid (the kidsos-kids group); kid routes use
@@ -90,7 +90,7 @@ Web portal for the parents' phones (home network only, PIN-protected):
                                 POST/DELETE /api/portal/coloring/<id> ({"title"}) add/remove,
                                 POST coloring-url {"url", "title"}, POST coloring-upload?title=
                                 (the picture file as the body). "bluey" searches bluey.tv's sheets
-  GET  /api/portal/games        the Games app's games; GET games-catalog (bluey.tv's free games),
+  GET  /api/portal/games        the Games app's games; GET games-catalog (bluey.tv's and cbeebies.com's free games),
                                 POST/DELETE /api/portal/games/<id>, POST game-link {"url"},
                                 GET game-thumb/<id>
 """
@@ -2914,8 +2914,59 @@ def bluey_games():
                           "page": f"{BLUEY}/play/{slug}/"})
         if not games:
             raise OSError("no games found on bluey.tv")
-        return games
+        return [dict(g, show="Bluey") for g in games]
     return bluey_cached(BLUEY_GAMES, build)
+
+
+CBEEBIES = "https://www.cbeebies.com"
+CBEEBIES_GAMES = STATE / "cbeebies-games.json"
+CBEEBIES_SHOWS = ("Bluey", "Hey Duggee", "Sarah & Duck", "Go Jetters", "Andy's", "Andy’s")
+
+
+def cbeebies_games():
+    """The free games on cbeebies.com/play (the BBC's international CBeebies):
+    each page embeds its game from embed.cbeebies.com (no ads or trackers)."""
+    def build():
+        page = bluey(CBEEBIES + "/play/").decode(errors="replace").replace("\\/", "/")
+        games = []
+        for slug in dict.fromkeys(re.findall(r"cbeebies\.com/play/([a-z0-9-]+)/", page)):
+            try:
+                game = bluey(f"{CBEEBIES}/play/{slug}/").decode(errors="replace").replace("\\/", "/")
+            except OSError as e:
+                print(f"cbeebies.com game {slug}: {e!r}", flush=True)
+                continue
+            src = re.search(r'(https://embed\.cbeebies\.com/[a-z0-9-]+/)', game)
+            if not src:
+                continue
+            title = re.search(r'<meta property="og:title" content="([^"]+)"', game) \
+                or re.search(r"<title>([^<]+)</title>", game)
+            title = html.unescape(title[1]) if title else slug.replace("-", " ")
+            title = re.sub(r"(?i)\s*[-|]\s*cbeebies.*$", "", title).strip()[:60] or slug
+            show = next((s for s in CBEEBIES_SHOWS if title.lower().startswith(s.lower())), "CBeebies")
+            show = show.replace("’", "'")
+            image = re.search(r'<meta property="og:image" content="(https://[^"]+)"', game)
+            games.append({"id": game_id(src[1]), "url": src[1], "title": title, "show": show,
+                          "image": image[1] if image else None, "page": f"{CBEEBIES}/play/{slug}/"})
+        if not games:
+            raise OSError("no games found on cbeebies.com")
+        return games
+    return bluey_cached(CBEEBIES_GAMES, build)
+
+
+def games_catalog():
+    """Every game the parents can pick: bluey.tv's, then CBeebies' (the same game once)."""
+    games, seen = [], set()
+    for source in (bluey_games, cbeebies_games):
+        try:
+            found = source()
+        except OSError as e:
+            print(f"games catalog: {e!r}", flush=True)
+            continue
+        for g in found:
+            if g["url"] not in seen:
+                seen.add(g["url"])
+                games.append(g)
+    return games
 
 
 # ---- Games (the Games app): web games the parents approved --------------------------------
@@ -2934,17 +2985,18 @@ def game_check_id(gid):
 
 
 def game_from_url(url, title=None):
-    """A game from a link: a bluey.tv/play page (its game inside), or the game's own address."""
+    """A game from a link: a bluey.tv/play or cbeebies.com/play page (its game
+    inside), or the game's own address."""
     url = (url or "").strip()
     if not re.match(r"https://[^/\s]+\.[^/\s]+", url, re.I):
         raise ValueError("paste a link that starts with https://")
-    m = re.search(r"bluey\.tv/play/([a-z0-9-]+)", url)
+    m = re.search(r"(bluey\.tv|cbeebies\.com)/play/([a-z0-9-]+)", url)
     if m:
-        for g in bluey_games():
-            if g["page"].rstrip("/").endswith("/" + m[1]):
+        for g in games_catalog():
+            if m[1] in g["page"] and g["page"].rstrip("/").endswith("/" + m[2]):
                 return dict(g)
-        raise ValueError("that bluey.tv page has no game that plays in a browser")
-    for g in bluey_games():
+        raise ValueError(f"that {m[1]} page has no game that plays in a browser")
+    for g in games_catalog():
         if g["url"] == url:
             return dict(g)
     host = urllib.parse.urlparse(url).hostname or ""
@@ -2969,7 +3021,7 @@ def game_thumb(gid):
         with lock:
             game = next((g for g in load().get("games", []) if g["id"] == gid), None)
         if game is None:
-            game = next((g for g in bluey_games() if g["id"] == gid), None)
+            game = next((g for g in games_catalog() if g["id"] == gid), None)
         if not game or not game.get("image"):
             raise KeyError(gid)
         from PIL import Image
@@ -3394,7 +3446,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                           ("GET", "allowed"), ("POST", "activity"), ("GET", "coloring"),
                           ("GET", "coloring-page"), ("POST", "play-local"), ("POST", "dance-local"),
                           ("GET", "hls"), ("POST", "hls-stop"), ("POST", "hls-next"), ("GET", "hls-gain"),
-                          ("POST", "android-fix"), ("GET", "games"), ("GET", "game-thumb"), ("GET", "games-tile"),
+                          ("POST", "android-fix"), ("GET", "games"), ("GET", "game-thumb"),
                           ("GET", "android-fix")}
             if route not in kid_routes and not (client.is_loopback or parent_on_desktop()):
                 return self.reply(403, {"error": "parent_only"})
@@ -3457,13 +3509,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 with lock:
                     cfg = view(load())
                 return self.reply(200, poster(cfg, parts[1] if len(parts) > 1 else ""), "image/jpeg")
-            if route == ("GET", "games-tile"):
-                # Tablet Home's tile for the Games app: the first game's own picture.
-                with lock:
-                    games = [g for g in load().get("games", []) if g.get("image")]
-                if not games:
-                    raise KeyError("games-tile")
-                return self.reply(200, game_thumb(games[0]["id"]), "image/jpeg")
             if route == ("GET", "game-thumb"):
                 # (no config lock: the first time, it's downloaded)
                 return self.reply(200, game_thumb(parts[1] if len(parts) > 1 else ""), "image/jpeg")
@@ -3689,12 +3734,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with lock:
                 chosen = {g["id"] for g in load().get("games", [])}
             return self.reply(200, {"games": [{k: g[k] for k in ("id", "title", "url", "page")}
-                                              | {"chosen": g["id"] in chosen, "picture": bool(g.get("image"))}
-                                              for g in bluey_games()]})
+                                              | {"show": g.get("show") or "", "chosen": g["id"] in chosen,
+                                                 "picture": bool(g.get("image"))}
+                                              for g in games_catalog()]})
         if authed and route == ("GET", "game-thumb"):
             return self.reply(200, game_thumb(arg or ""), "image/jpeg")
         if authed and route == ("POST", "games"):
-            game = next((g for g in bluey_games() if g["id"] == game_check_id(arg)), None)
+            game = next((g for g in games_catalog() if g["id"] == game_check_id(arg)), None)
             if game is None:
                 raise KeyError(arg)
             return self.reply(200, game_add(game))
@@ -3703,7 +3749,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 return self.reply(200, game_add(game_from_url(body.get("url"), body.get("title"))))
             except urllib.error.URLError as e:
-                raise ValueError(f"couldn't reach bluey.tv ({getattr(e, 'reason', e)})") from e
+                raise ValueError(f"couldn't reach that site ({getattr(e, 'reason', e)})") from e
         if authed and route == ("DELETE", "games"):
             game_check_id(arg)
             with lock:

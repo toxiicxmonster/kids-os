@@ -515,23 +515,6 @@ public class HomeActivity extends Activity {
             icon.setImageDrawable(sharpIcon(ri));
             int iconSize = (int) (tileW * 0.62);
             tile.addView(icon, new LinearLayout.LayoutParams(iconSize, iconSize));
-            if ("org.tabletos.games".equals(pkg)) {
-                // Its first game's own picture (from the game's site, kept on the
-                // host) instead of the icon, rounded; the icon stays if there's none.
-                Themes.gamesTile(picture -> {
-                    if (picture != null) {
-                        icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                        icon.setImageBitmap(picture);
-                        icon.setClipToOutline(true);
-                        icon.setOutlineProvider(new android.view.ViewOutlineProvider() {
-                            @Override
-                            public void getOutline(View view, android.graphics.Outline outline) {
-                                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(28));
-                            }
-                        });
-                    }
-                });
-            }
             TextView label = text(ri.loadLabel(pm).toString(), 26, Color.rgb(0x33, 0x33, 0x33));
             label.setGravity(Gravity.CENTER);
             label.setMaxLines(2);

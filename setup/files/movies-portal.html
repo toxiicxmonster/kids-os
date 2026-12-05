@@ -340,9 +340,9 @@
       <div id="tabGames" hidden>
         <section class="card">
           <h2>➕ Add games</h2>
-          <div id="gCatalog" class="pages"><p class="msg">Loading…</p></div>
+          <div id="gCatalog"><p class="msg">Loading…</p></div>
           <p class="msg">Tap a game to add it. The free games on <a href="https://www.bluey.tv/play/" target="_blank" rel="noopener">bluey.tv</a>
-            (they run from the BBC's CBeebies site, with no ads). In the Games app each one is locked to its own site:
+            and <a href="https://www.cbeebies.com/play/" target="_blank" rel="noopener">CBeebies</a> (the BBC's own, with no ads). In the Games app each one is locked to its own site:
             no links out, and only 🏠 leaves it.</p>
           <details>
             <summary>Add a game by its link</summary>
@@ -1282,15 +1282,20 @@ async function refreshGames() {
   const cat = $("gCatalog");
   try {
     const c = await api("GET", "games-catalog");
-    cat.replaceChildren(...c.games.map((g) => pageTile(g, gamePic(g), async (tile) => {
-      if (tile.classList.contains("chosen") || tile.dataset.busy) return;
-      tile.dataset.busy = 1; tile.style.opacity = .5;
-      try { await api("POST", "games/" + g.id); toast("Added “" + g.title + "” 🎮"); refreshGames().catch(() => {}); }
-      catch (e) { oops(e); }
-      tile.style.opacity = 1; delete tile.dataset.busy;
-    })));
+    const shows = [...new Set(c.games.map((g) => g.show || "Other"))];
+    cat.replaceChildren(...shows.flatMap((show) => {
+      const box = el("div", "pages");
+      box.replaceChildren(...c.games.filter((g) => (g.show || "Other") === show).map((g) => pageTile(g, gamePic(g), async (tile) => {
+        if (tile.classList.contains("chosen") || tile.dataset.busy) return;
+        tile.dataset.busy = 1; tile.style.opacity = .5;
+        try { await api("POST", "games/" + g.id); tile.classList.add("chosen"); toast("Added “" + g.title + "” 🎮"); refreshGames().catch(() => {}); }
+        catch (e) { oops(e); }
+        tile.style.opacity = 1; delete tile.dataset.busy;
+      })));
+      return [el("h3", "", show), box];
+    }));
   } catch (e) {
-    if (e.message !== "locked") cat.replaceChildren(el("p", "msg error", "Couldn't get bluey.tv's games: " + e.message));
+    if (e.message !== "locked") cat.replaceChildren(el("p", "msg error", "Couldn't get the games: " + e.message));
   }
 }
 $("gUrlBtn").onclick = () => busy($("gUrlBtn"), async () => {

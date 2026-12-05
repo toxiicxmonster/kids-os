@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Games: web games the parents approved (bluey.tv's free games, from the BBC's
-     CBeebies site), each locked to its own site; the parents choose them on the
+<!-- Minigames: web games the parents approved (bluey.tv's and CBeebies' free
+     games), each locked to its own site; the parents choose them on the
      Movies & TV web page's Games tab. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.tabletos.games"
-    android:versionCode="2"
-    android:versionName="1.1">
+    android:versionCode="3"
+    android:versionName="1.2">
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="33" />
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Cleartext only to the host bridge on the private Waydroid network (the games are https). -->
     <application
-        android:label="Bluey Games"
+        android:label="Minigames"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true"
         android:hardwareAccelerated="true"
