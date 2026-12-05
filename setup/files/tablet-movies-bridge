@@ -3180,8 +3180,8 @@ def coloring_unframe(page):
             return sum(1 for v in line.getdata() if v) / length
         band = 8
         if min(covered(ink.crop((0, 0, w, band)), w, True), covered(ink.crop((0, h - band, w, h)), w, True),
-               covered(ink.crop((0, 0, band, h)), h, False), covered(ink.crop((w - band, 0, w, h)), h, False)) < 0.9:
-            return page  # no frame all the way round
+               covered(ink.crop((0, 0, band, h)), h, False), covered(ink.crop((w - band, 0, w, h)), h, False)) < 0.6:
+            return page  # no frame (most of the way) round
         inset = max(band * 2, min(w, h) // 60)
         inner = ink.crop((inset, inset, w - inset, h - inset)).getbbox()
         if not inner:
