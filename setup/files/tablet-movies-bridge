@@ -3155,6 +3155,7 @@ def coloring_prepare(data):
     if not box:
         raise ValueError("that picture is blank")
     page = page.crop(box)
+    page = coloring_unframe(page)
     scale = min(1500 / page.width, 1050 / page.height)
     page = page.resize((max(1, round(page.width * scale)), max(1, round(page.height * scale))), Image.LANCZOS)
     page = page.point(lambda v: 0 if v < 170 else 255).filter(ImageFilter.MinFilter(3))
@@ -3165,6 +3166,30 @@ def coloring_prepare(data):
     return out.getvalue()
 
 
+def coloring_unframe(page):
+    """A printable sheet's border around the whole page (bluey.tv's PDFs have
+    one) left the picture small in the middle: take it off and crop again."""
+    from PIL import Image, ImageOps
+    for _ in range(2):
+        ink = ImageOps.invert(page).point(lambda v: 255 if v > 60 else 0)
+        w, h = ink.size
+        if w < 200 or h < 200:
+            return page
+        def covered(band, length, horizontal):
+            line = band.resize((length, 1) if horizontal else (1, length), Image.BOX)
+            return sum(1 for v in line.getdata() if v) / length
+        band = 8
+        if min(covered(ink.crop((0, 0, w, band)), w, True), covered(ink.crop((0, h - band, w, h)), w, True),
+               covered(ink.crop((0, 0, band, h)), h, False), covered(ink.crop((w - band, 0, w, h)), h, False)) < 0.9:
+            return page  # no frame all the way round
+        inset = max(band * 2, min(w, h) // 60)
+        inner = ink.crop((inset, inset, w - inset, h - inset)).getbbox()
+        if not inner:
+            return page
+        page = page.crop((inner[0] + inset, inner[1] + inset, inner[2] + inset, inner[3] + inset))
+    return page
+
+
 def coloring_file(pid):
     """The page's local PNG, downloading it (Crayola or Openclipart) the first time."""
     path = COLORING / f"{coloring_id(pid)}.png"
@@ -3172,7 +3197,8 @@ def coloring_file(pid):
         if pid.startswith("u"):
             raise KeyError(pid)  # the parents' own page, and its file is gone
         COLORING.mkdir(mode=0o700, parents=True, exist_ok=True)
-        art = crayola_image(pid[2:]) if pid.startswith("c-") else bluey_image(pid) if pid.startswith("b-")             else openclipart(f"/image/2000px/{pid}")
+        art = (crayola_image(pid[2:]) if pid.startswith("c-") else bluey_image(pid) if pid.startswith("b-")
+               else openclipart(f"/image/2000px/{pid}"))
         data = coloring_prepare(art)
         tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
         tmp.write_bytes(data)
