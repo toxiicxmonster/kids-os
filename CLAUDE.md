@@ -148,9 +148,12 @@ gitignored.)
   the parents approved (`cfg["games"]`, shared; ids `g<10 hex>` of the URL).
   The catalog is bluey.tv/play's games (`bluey-games.json`, a week): each page's
   `data-game-launcher-src` is a CBeebies embed (`embed.cbeebies.com/bluey-...`,
-  self-contained, no ads or trackers); pictures are the pages' og:image, kept in
-  `game-thumbs/`. The WebView is locked to the game's host (and subdomains):
-  other navigations and subresources are refused, no pop-ups, downloads,
+  self-contained, no ads or trackers) or, for Bluey's Library, a relative link
+  to a page of bluey.tv's own (`/blu-library-src`; its tag.aticdn.net tracker is
+  blocked); pictures are the pages' og:image, kept in `game-thumbs/`. The
+  WebView is locked to the game's host (and subdomains), and pages to the
+  game's own path (so not the rest of bluey.tv): other navigations and
+  other hosts' subresources are refused, no pop-ups, downloads,
   dialogs or permissions; 🏠 closes the game, 🏠 again goes home. Tablet Home's
   tile for it shows the first game's picture (`/api/games-tile`), not the icon.
   No Bluey artwork is drawn or committed: the icon is an original balloon + game
