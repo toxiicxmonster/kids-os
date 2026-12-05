@@ -83,6 +83,8 @@ public class GamesActivity extends Activity {
     private WebView web;
     private View fullscreenView;
     private String gameHost;
+    /** Where the game lives on its site: pages outside it (bluey.tv's shop, say) are refused. */
+    private String gamePath;
 
     private SoundPool sounds;
     private int popSound;
@@ -283,6 +285,8 @@ public class GamesActivity extends Activity {
             return;
         }
         gameHost = uri.getHost();
+        String path = uri.getPath() == null ? "/" : uri.getPath();
+        gamePath = path;  // "/bluey-keepy-uppy/", "/blu-library-src"
         report(title);
 
         player = new FrameLayout(this);
@@ -334,6 +338,7 @@ public class GamesActivity extends Activity {
         }
         player = null;
         gameHost = null;
+        gamePath = null;
     }
 
     /** The game's own site, or one of its subdomains: nothing else. */
@@ -350,7 +355,12 @@ public class GamesActivity extends Activity {
     private class LockedClient extends WebViewClient {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-            boolean ok = onGameSite(request.getUrl());
+            // Pages: only the game's own (its site, under its path). Its pictures,
+            // sounds and scripts may come from anywhere on its site.
+            Uri u = request.getUrl();
+            String p = u.getPath() == null ? "/" : u.getPath();
+            boolean ok = onGameSite(u) && ("data".equals(u.getScheme()) || "blob".equals(u.getScheme())
+                    || "about".equals(u.getScheme()) || gamePath == null || p.startsWith(gamePath));
             if (!ok) {
                 Log.i(TAG, "kept in the game: " + request.getUrl().getHost());
             }

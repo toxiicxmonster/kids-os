@@ -2883,7 +2883,8 @@ def bluey_search(q):
 
 def bluey_games():
     """The free games on bluey.tv/play: each one's page holds the game's own
-    address (data-game-launcher-src, a CBeebies embed) and a picture."""
+    address (data-game-launcher-src: a CBeebies embed, or a page of bluey.tv's
+    own for Bluey's Library) and a picture."""
     def build():
         page = bluey("/play/").decode(errors="replace")
         games = []
@@ -2896,15 +2897,19 @@ def bluey_games():
             except OSError as e:
                 print(f"bluey.tv game {slug}: {e!r}", flush=True)
                 continue
-            src = re.search(r'data-game-launcher-src="(https://[^"]+)"', game)
+            src = re.search(r'data-game-launcher-src="([^"]+)"', game)
             if not src:
                 continue  # a quiz, an app or a how-to: not a game that plays here
+            # A CBeebies embed, or a page on bluey.tv itself (Bluey's Library: "/blu-library-src").
+            url = urllib.parse.urljoin(f"{BLUEY}/play/{slug}/", html.unescape(src[1]).strip())
+            if not url.startswith("https://"):
+                continue
             title = re.search(r'<meta property="og:title" content="([^"]+)"', game) \
                 or re.search(r"<title>([^<]+)</title>", game)
             title = html.unescape(title[1]) if title else slug.replace("-", " ")
             title = re.sub(r"(?i)^play:\s*|\s*[-|].*$", "", title).strip()[:60] or slug
             image = re.search(r'<meta property="og:image" content="(https://[^"]+)"', game)
-            games.append({"id": game_id(html.unescape(src[1])), "url": html.unescape(src[1]),
+            games.append({"id": game_id(url), "url": url,
                           "title": title, "image": image[1] if image else None,
                           "page": f"{BLUEY}/play/{slug}/"})
         if not games:
