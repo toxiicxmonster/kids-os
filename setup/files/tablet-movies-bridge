@@ -3018,15 +3018,12 @@ def lego_games():
             except OSError as e:
                 print(f"kids.lego.com game {slug}: {e!r}", flush=True)
                 continue
+            # Only the ones on LEGO's game server: the Unity games on their own
+            # kids.lego.com pages (Stacker...) say "Device not supported" in Android.
             src = re.search(r"minigames\.thelegogroup\.com/([a-z0-9-]+/)", game)
-            sites = None
-            if src:
-                url = "https://minigames.thelegogroup.com/" + src[1]
-            else:
-                # A Unity game on its own kids.lego.com page (Stacker): that page,
-                # with LEGO's picture server and main site for its files.
-                url = f"{LEGO}/en-us/games/{slug}"
-                sites = ["assets.lego.com", "www.lego.com"]
+            if not src:
+                continue
+            url = "https://minigames.thelegogroup.com/" + src[1]
             title = re.search(r'<meta property="og:title" content="([^"]+)"', game) \
                 or re.search(r"<title>([^<]+)</title>", game)
             title = html.unescape(title[1]) if title else slug.replace("-", " ")
@@ -3037,7 +3034,7 @@ def lego_games():
                 or re.search(r'content="(https://[^"]+)" (?:property|name)="og:image"', game)
             games.append({"id": game_id(url), "url": url, "title": title, "show": "LEGO",
                           "image": html.unescape(image[1]) if image else None,
-                          "page": f"{LEGO}/en-us/games/{slug}", **({"sites": sites} if sites else {})})
+                          "page": f"{LEGO}/en-us/games/{slug}"})
         if not games:
             raise OSError("no games found on kids.lego.com")
         return games

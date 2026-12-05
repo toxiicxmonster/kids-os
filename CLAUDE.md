@@ -157,7 +157,9 @@ gitignored.)
   nick.com page, which loaded no ad servers when checked 2026-12-05, and its
   files also come from assets.nick.com and images.paramount.tech: the game's
   `sites`) and kids.lego.com's (`lego-games.json`: each page's
-  `minigames.thelegogroup.com/<game>/`), the same game once; grouped by `show`
+  `minigames.thelegogroup.com/<game>/` only: its Unity games on their own
+  kids.lego.com pages say "Device not supported" in Android; checked
+  2026-12-05), the same game once; grouped by `show`
   on the web page. Pictures are the pages' og:image, kept in `game-thumbs/`.
   The WebView is locked to the game's host (and subdomains), and pages to the
   game's own path; files may also come from the game's `sites`; other
