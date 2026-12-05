@@ -168,7 +168,9 @@ gitignored.)
   permissions; 🏠 closes the game, 🏠 again goes home. Only official sources
   whose game pages have no ads go in (the lock would strip a site's ads):
   NuMuKi/plays.org (unlicensed Disney copies, ads) were declined; PBS Kids and
-  Sesame Street are in the PBS KIDS app already. The icon is an original
+  Sesame Street are in the PBS KIDS app already. DisneyNOW (shows) was dropped
+  2026-12-05: its episodes need Widevine, Waydroid has only ClearKey, and the
+  parents chose not to add a host-side Chrome player for it. The icon is an original
   balloon + game pad; anything Bluey on screen is the sites' own, fetched to
   the box, never committed.
 - **Jellyfin** (next to Plex; either or both): linked with a Jellyfin user's
