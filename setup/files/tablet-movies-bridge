@@ -2798,12 +2798,18 @@ def bluey_sheet_id(pdf_path):
 
 
 def bluey_sheet_title(pdf_path, group):
+    """A readable title from a sheet's file name ("ColourPage_BingoGoose-compressed.pdf"
+    -> "Bluey: Bingo goose"), or its page's name when the file's says nothing."""
     stem = urllib.parse.unquote(pdf_path.rsplit("/", 1)[-1])
     stem = re.sub(r"(?i)(\.pdf)+$|\.(png|jpe?g)$", "", stem)
-    stem = re.sub(r"(?i)[-_ ]*(colou?ring[-_ ]*sheet|compressed|v\d+|_\d+)\b", "", stem)
-    words = re.sub(r"[-_]+", " ", stem).strip()
-    if not words or re.fullmatch(r"(?i)(scene|page|sheet)?\s*\d*", words):
-        words = f"{group} {words}".strip()
+    stem = re.sub(r"([a-z])([A-Z])", r"\1 \2", stem)  # CamelCase -> words
+    stem = re.sub(r"[-_]+|(?<=[A-Za-z])(?=\d)", " ", stem)
+    stem = re.sub(r"(?i)\b(colou?r(ing)?\s*(page|sheet|in)?s?|print\s*out|printable|compressed|updated|header|"
+                  r"final|web|v\d+|\d+)\b", " ", stem)
+    words = re.sub(r"\s+", " ", stem).strip()
+    if not words or len(words) < 3 or words.lower() in ("scene", "page", "sheet", "picture", "colouringpage"):
+        words = group or "colouring sheet"
+    words = words.lower()
     return ("Bluey: " + words[:1].upper() + words[1:])[:60]
 
 
@@ -2814,7 +2820,7 @@ def bluey_make_sheets(slug):
     files = bluey_links(page, r"/wp-content/uploads/\d{4}/\d{2}/[^\"'<>\s?#]+\.(?:pdf|PDF)")
     if not files:  # some pages offer pictures to download instead of a PDF
         files = [f for f in bluey_links(page, r"/wp-content/uploads/\d{4}/\d{2}/[^\"'<>\s?#]+\.(?:png|jpe?g)")
-                 if re.search(r"(?i)colou?r", f) and not re.search(r"-\d+x\d+\.", f)]
+                 if re.search(r"(?i)colou?r", f) and not re.search(r"(?i)-\d+x\d+\.|header|banner|thumb", f)]
     return [{"id": bluey_sheet_id(f), "url": BLUEY + f, "title": bluey_sheet_title(f, group), "group": group}
             for f in files]
 
