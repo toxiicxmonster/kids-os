@@ -138,6 +138,23 @@ gitignored.)
   Openclipart set). Parents manage the shared list on the web page's Coloring
   tab. publicdomainpictures.net search is behind a Cloudflare challenge, but
   its picture links work through "Add your own page".
+- **Bluey colouring sheets** (Paint): bluey.tv's free printable sheets, ids
+  `b-<yyyy>-<mm>-<file name>`. The index (bluey.tv/colouring -> each /make/ page's
+  PDFs, `bluey-sheets.json`, a week) is searched for "bluey" (web page: "Bluey
+  sheets" button), or a /make/ or PDF link is pasted. PDFs become pictures with
+  `pdftoppm` (parents' own PDFs too); a frame most of the way round the page is
+  trimmed (`coloring_unframe`). Personal use: on the box only, never committed.
+- **Games** (`android/games`, label "Bluey Games", added 2026-12-05): web games
+  the parents approved (`cfg["games"]`, shared; ids `g<10 hex>` of the URL).
+  The catalog is bluey.tv/play's games (`bluey-games.json`, a week): each page's
+  `data-game-launcher-src` is a CBeebies embed (`embed.cbeebies.com/bluey-...`,
+  self-contained, no ads or trackers); pictures are the pages' og:image, kept in
+  `game-thumbs/`. The WebView is locked to the game's host (and subdomains):
+  other navigations and subresources are refused, no pop-ups, downloads,
+  dialogs or permissions; 🏠 closes the game, 🏠 again goes home. Tablet Home's
+  tile for it shows the first game's picture (`/api/games-tile`), not the icon.
+  No Bluey artwork is drawn or committed: the icon is an original balloon + game
+  pad; anything Bluey on screen is bluey.tv's own, fetched to the box.
 - **Jellyfin** (next to Plex; either or both): linked with a Jellyfin user's
   name and password (web page Settings, `--jellyfin <server> <user>`); only the
   token is kept (`cfg["jellyfin"]`). Its titles are `jf<item id>` on the
