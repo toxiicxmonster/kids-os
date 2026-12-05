@@ -2983,11 +2983,16 @@ def nick_games():
             except OSError as e:
                 print(f"nick.com game {slug}: {e!r}", flush=True)
                 continue
-            title = re.search(r'<meta property="og:title" content="([^"]+)"', game) \
-                or re.search(r"<title>([^<]+)</title>", game)
-            title = html.unescape(title[1]) if title else slug.replace("-", " ")
-            title = re.sub(r"\s*\|\s*Nick.*$", "", title).strip()[:60] or slug
-            image = re.search(r'<meta property="og:image" content="(https://[^"]+)"', game)
+            title = re.search(r'<meta [^>]*?(?:property|name)="og:title"[^>]*?content="([^"]+)"', game) \
+                or re.search(r'<meta [^>]*?content="([^"]+)"[^>]*?(?:property|name)="og:title"', game) \
+                or re.search(r"<title[^>]*>([^<]+)</title>", game)
+            title = html.unescape(title[1]) if title else ""
+            title = re.sub(r"(?i)\s*[|-]\s*(nick|play now|free online).*$", "", title).strip()[:60]
+            if not title or title.lower() in ("nick", "games"):
+                title = re.sub(r"^(paw-patrol|peppa-pig|rubble-crew|bubble-guppies|nickjr|trivia)-", "", slug)
+                title = title.replace("-", " ").title()
+            image = re.search(r'<meta [^>]*?(?:property|name)="og:image"[^>]*?content="(https://[^"]+)"', game) \
+                or re.search(r'<meta [^>]*?content="(https://[^"]+)"[^>]*?(?:property|name)="og:image"', game)
             games.append({"id": game_id(url), "url": url, "title": title, "show": show,
                           "image": html.unescape(image[1]) if image else None, "page": url,
                           "sites": ["nick.com", "paramount.tech"]})
@@ -3025,7 +3030,9 @@ def lego_games():
             title = re.search(r'<meta property="og:title" content="([^"]+)"', game) \
                 or re.search(r"<title>([^<]+)</title>", game)
             title = html.unescape(title[1]) if title else slug.replace("-", " ")
-            title = re.sub(r"\s*-\s*LEGO\.com.*$", "", title).strip()[:60] or slug
+            title = re.sub(r"\s*-\s*LEGO\.com.*$", "", title).strip()[:60]
+            if not title or title.lower().startswith("lego.com"):
+                title = re.sub(r"-[0-9a-f]{32}$", "", slug).replace("-", " ").title()
             image = re.search(r'<meta (?:property|name)="og:image" content="(https://[^"]+)"', game) \
                 or re.search(r'content="(https://[^"]+)" (?:property|name)="og:image"', game)
             games.append({"id": game_id(url), "url": url, "title": title, "show": "LEGO",
