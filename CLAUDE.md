@@ -102,6 +102,13 @@ gitignored.)
     needed" and `restart` (the Waydroid container; `tablet-android`'s loop
     brings Android back under the splash). Rate-limited (1 min / 10 min),
     only while a kid is on screen; the last fix shows on the web page.
+    Before acting, the fix saves a snapshot (Android's log, and for `media`
+    `dumpsys media.player` and `debuggerd -b` of mediaserver and the OMX HAL)
+    in `/var/lib/tablet-os/android-fix-logs/` (last 10), since a restart
+    wipes the log. As of 2026-12-10 the freeze (6 in ~34 plays: a Plex pick
+    after a stopped one, after YouTube Kids, or a show's next episode) didn't
+    reproduce on demand (the same sequences all played), and the `media` fix
+    helped once in 5: the restarted video's first call then hung too.
     The Plex Android app
     can't be used: none of its links start a title (tested on the Dell).
   - **Dance** hands the song to YouTube Kids (one song, no party):

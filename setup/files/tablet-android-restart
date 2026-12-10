@@ -90,6 +90,32 @@ restart_android() {
   systemctl restart waydroid-container
 }
 
+# Before a fix wipes it (a restart clears Android's log): what Android looked
+# like when the app found it stuck, for finding out why the decoder hangs.
+# Each step is time-limited (a wedged mediaserver may not answer); the media
+# level also takes the media processes' stack traces. Last 10 kept.
+LOGS=/var/lib/tablet-os/android-fix-logs
+snapshot() {  # <level> <app> <why>
+  mkdir -p "$LOGS"
+  local f="$LOGS/$(date +%Y%m%d-%H%M%S)-$1.txt" pid
+  {
+    echo "== $1 for $2: $3 ($(date))"
+    echo "== logcat"; timeout 8 waydroid shell -- logcat -d -v threadtime -t 3000
+    echo "== crash"; timeout 4 waydroid shell -- logcat -d -b crash -t 200
+    if [[ $1 == media ]]; then
+      echo "== dumpsys media.player"; timeout 5 waydroid shell -- dumpsys media.player
+      # mediaserver (the players) and the OMX HAL (the decoders it uses here).
+      for pid in $(pgrep -f '^/system/bin/mediaserver') $(pgrep -f "$OMX"); do
+        echo "== stacks of host pid $pid: $(tr '\0' ' ' < /proc/$pid/cmdline)"
+        # debuggerd wants Android's pid: the same process seen from inside.
+        local apid; apid="$(timeout 4 waydroid shell -- pidof "$(tr '\0' '\n' < /proc/$pid/cmdline | head -1)" 2>/dev/null | awk '{print $1}')"
+        [[ -n $apid ]] && timeout 6 waydroid shell -- debuggerd -b "$apid"
+      done
+    fi
+  } > "$f" 2>&1
+  ls -1t "$LOGS"/*.txt 2>/dev/null | tail -n +11 | xargs -r rm -f
+}
+
 exec 9>/run/tablet-android-restart.lock
 flock 9
 
@@ -120,6 +146,8 @@ else
   app="${2:-by hand}"
   why="${3:-}"
 fi
+
+snapshot "$level" "$app" "$why"
 
 case $level in
   media)

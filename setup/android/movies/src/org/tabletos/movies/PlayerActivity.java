@@ -74,7 +74,7 @@ public class PlayerActivity extends Activity {
     private static final long CALL_LIMIT_MS = 10_000;  // a MediaPlayer call this slow: the decoder is stuck
     private static final long NO_PICTURE_MS = 25_000;  // stream ready, still no picture: the same
     private static final long WATCH_EVERY_MS = 2_000;
-    private static final long FIX_WAIT_MS = 45_000;  // for the host's answer
+    private static final long FIX_WAIT_MS = 90_000;  // for the host's answer (it saves a snapshot first)
     private static final long RESTART_MESSAGE_MS = 5_000;  // "a system restart is needed" before it happens
 
     /** A video in this app never finished closing: its decoder is stuck (until fixed). */
