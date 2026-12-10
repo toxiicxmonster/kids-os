@@ -19,3 +19,8 @@ api.amplitude.com
 api2.amplitude.com
 app-measurement.com
 collect.analytics.unity3d.com
+
+# Budge Studios' store: its other games and subscription offers inside the
+# Budge games (owner's choice, 2026-12-10; if a Budge game stops loading,
+# take this out first). api. and cdn.budgenetwork.com stay: content, accounts.
+store.budgenetwork.com
