@@ -309,6 +309,14 @@ gitignored.)
   lists or in detection, never hard-coded for one box.
   `tablet-hardware-check` (stage 40; runs before install too) tells an
   installer what their PC needs (`--touch` counts mid-drag blips).
+- **Ad blocking**: `files/kidsos-adblock.hosts` (stage 70) goes into
+  `/etc/hosts` between markers as 0.0.0.0/::, which Waydroid's dnsmasq
+  (`--conf-file=/dev/null`, still reads /etc/hosts; SIGHUP re-reads) and
+  resolved both answer from. Only pure ad/promo/analytics names (exact, no
+  wildcards). Budge's games (2026-12-10) have no ad SDK: their "ads" are
+  Budge's own cross-promotion and subscription screens from
+  `*.budgenetwork.com`, which also serves the games' content, so it isn't
+  blocked. Paid content isn't unlocked (owner asked; declined).
 - **needrestart** (run by Ubuntu's nightly unattended-upgrades) restarted
   `waydroid-container` and the `tablet-*` services after a library upgrade,
   ending the kid's Android mid-play (Dell, 2026-12-10 06:25, twice). Stage 90

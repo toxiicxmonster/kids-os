@@ -58,3 +58,23 @@ systemctl restart tablet-dns-nft.service
 
 systemctl restart systemd-resolved
 systemctl is-active --quiet NetworkManager && systemctl reload NetworkManager || true
+
+# Ad and promotion servers of the kids' games (files/kidsos-adblock.hosts),
+# answered as 0.0.0.0. They go in /etc/hosts between markers: Waydroid's
+# dnsmasq (Android's DNS, see the redirect above) and systemd-resolved both
+# read it. Exact names only (hosts has no wildcards). SIGHUP makes dnsmasq
+# re-read it without dropping anything; safe while a kid plays.
+begin="# >>> Kids OS ad blocking (stage 70) >>>"
+end="# <<< Kids OS ad blocking <<<"
+tmp="$(mktemp)"
+sed "/^$begin\$/,/^$end\$/d" /etc/hosts > "$tmp"
+{
+  echo "$begin"
+  grep -v -E '^\s*(#|$)' "$TABLET_DIR/files/kidsos-adblock.hosts" | awk '{print "0.0.0.0 " $1; print ":: " $1}'
+  echo "$end"
+} >> "$tmp"
+cat "$tmp" > /etc/hosts
+rm -f "$tmp"
+for pid in /run/waydroid-lxc/dnsmasq.pid; do
+  [[ -s $pid ]] && kill -HUP "$(cat "$pid")" 2>/dev/null || true
+done

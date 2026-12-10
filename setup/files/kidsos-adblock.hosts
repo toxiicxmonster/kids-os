@@ -1,0 +1,21 @@
+# Ad, promotion and tracking servers of the kids' games, answered as 0.0.0.0
+# for every kid's Android (and the host) by stage 70. One name per line;
+# exact names only (no wildcards). Only servers a game doesn't need to play:
+# never a game's own content or account servers (Budge's budgenetwork.com,
+# StoryToys', Halfbrick's), or Firebase remote config, which games read
+# at start. Found 2026-12-10 in the installed games' own files.
+
+# Google ads (AdMob) and ad conversion tracking: LEGO Bluey, Bluey (Halfbrick)
+pagead2.googlesyndication.com
+googleads.g.doubleclick.net
+www.googleadservices.com
+googleadservices.com
+
+# Firebase In-App Messaging: promotion pop-ups (LEGO Bluey)
+firebaseinappmessaging.googleapis.com
+
+# Analytics: Budge's games (Amplitude), Firebase/Google Analytics, Unity's
+api.amplitude.com
+api2.amplitude.com
+app-measurement.com
+collect.analytics.unity3d.com
