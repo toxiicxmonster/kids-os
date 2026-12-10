@@ -68,8 +68,9 @@ Web portal for the parents' phones (home network only, PIN-protected):
   GET/POST /api/portal/timezone the box's time zone ({"zone"}; GET adds "zones" to pick from),
                                 via tablet-timezone
   GET/POST /api/portal/apps     the carousel editor: the running Android's apps ({"result":
-                                {"apps": [...], "whose"} or null}); POST {"pkg", "on": bool}
-                                or {"pkg", "remove": true}, via tablet-apps
+                                {"apps": [...], "whose"} or null}); POST {"pkg", "on": bool},
+                                {"pkg", "games": bool} (inside the Games app instead of on the
+                                home screen) or {"pkg", "remove": true}, via tablet-apps
   GET/POST /api/portal/tv-volume  the TV's: LG {"level": 0-100, "mute": bool}, Roku {"step": ±n, "mute": true}
   GET/POST /api/portal/tv-levels  a TV volume for each kind ({"enabled", "plex", "netflix", "youtube"})
   GET  /api/portal/tvs          TVs on the network (and the chosen one); POST /api/portal/tv/<serial>
@@ -2107,12 +2108,14 @@ def kid_volume(percent=None):
 
 def tablet_apps(what="get", pkg=""):
     """The apps in the running Android and which are in the carousel, after
-    switching one (on/off) or uninstalling it (remove): via tablet-apps.path,
-    as kid_volume. {"apps": [{"pkg", "label", "on", "removable", "icon"}],
+    switching one (on/off), moving it into the Games app or back out of it
+    (games/ungames) or uninstalling it (remove): via tablet-apps.path, as
+    kid_volume. {"apps": [{"pkg", "label", "on", "games", "gamesable",
+    "removable", "icon"}],
     "whose": the kid on screen's name or None}, or None if Android didn't
     answer (e.g. not running)."""
-    if what not in ("get", "on", "off", "remove"):
-        raise ValueError("what must be get, on, off or remove")
+    if what not in ("get", "on", "off", "games", "ungames", "remove"):
+        raise ValueError("what must be get, on, off, games, ungames or remove")
     if what != "get" and not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+", pkg or ""):
         raise ValueError("not an app")
     request_id = secrets.token_hex(4)
@@ -3885,7 +3888,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if authed and route == ("POST", "apps"):
             body = self.body_json()
             pkg = str(body.get("pkg") or "")
-            what = "remove" if body.get("remove") else ("on" if body.get("on") else "off")
+            if body.get("remove"):
+                what = "remove"
+            elif "games" in body:
+                what = "games" if body.get("games") else "ungames"
+            else:
+                what = "on" if body.get("on") else "off"
             return self.reply(200, {"result": tablet_apps(what, pkg)})
         if authed and route == ("GET", "volume"):
             return self.reply(200, {"percent": kid_volume()})

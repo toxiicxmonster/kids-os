@@ -144,8 +144,8 @@ gitignored.)
   sheets" button), or a /make/ or PDF link is pasted. PDFs become pictures with
   `pdftoppm` (parents' own PDFs too); a frame most of the way round the page is
   trimmed (`coloring_unframe`). Personal use: on the box only, never committed.
-- **Minigames** (`android/games`, org.tabletos.games; was "Bluey Games"; added
-  2026-12-05): web games the parents approved (`cfg["games"]`, shared; ids
+- **Games** (`android/games`, org.tabletos.games; was "Bluey Games", then
+  "Minigames" until 2026-12-10; added 2026-12-05): web games the parents approved (`cfg["games"]`, shared; ids
   `g<10 hex>` of the URL). The catalog (`games_catalog`, each source cached a
   week): bluey.tv/play's games (`bluey-games.json`: each page's
   `data-game-launcher-src`, a CBeebies embed or, for Bluey's Library, a relative
@@ -165,7 +165,16 @@ gitignored.)
   game's own path; files may also come from the game's `sites`; other
   navigations and other hosts' subresources are refused, no pop-ups, downloads,
   dialogs or
-  permissions; 🏠 closes the game, 🏠 again goes home. Only official sources
+  permissions; 🏠 closes the game, 🏠 again goes home. **Apps moved into
+  Games** (2026-12-10): the web page's Apps tab has "In Games" next to each
+  app's home-screen switch (`tablet-apps games|ungames`, `AppsReceiver --ez
+  games`); Tablet Home keeps them in prefs `in_games` (per kid), off the
+  carousel and on the lock-task allowlist. An app is in one place: on the home
+  screen, in Games, or off. Games reads the list from Tablet Home's
+  `GamesProvider` and opens one through its invisible `LaunchActivity` (both
+  behind the signature permission `org.tabletos.permission.GAMES`), which
+  checks it, reports it to the history and floats the 🏠 bubble over it; the
+  apps come first, before the web games. Only official sources
   whose game pages have no ads go in (the lock would strip a site's ads):
   NuMuKi/plays.org (unlicensed Disney copies, ads) were declined; PBS Kids and
   Sesame Street are in the PBS KIDS app already. DisneyNOW (shows) was dropped
@@ -234,7 +243,10 @@ gitignored.)
 - **Carousel**: big ◀ ▶ arrows under the middle tile's corners (level with
   the theme button; at the screen's sides they covered the peeking tiles)
   move one tile, fading out at the ends, as well as swiping.
-- **Carousel order**: the app opened most recently first (Tablet Home prefs
+- **Grid or carousel**: the round button bottom left on the home screen
+  swaps the carousel for a grid (up to 4 across, scrolls if they don't fit)
+  and back; it draws the other layout. Tablet Home prefs `layout`, so per kid.
+- **Carousel order** (the grid's too): the app opened most recently first (Tablet Home prefs
   `used_<package>`, so per kid). `BUILT_IN` packages (ours, plus Khan Academy
   Kids) are switched on once when first seen.
 - **Favorites** in Movies & TV: titles the kid picked twice or more in the last
@@ -297,6 +309,11 @@ gitignored.)
   lists or in detection, never hard-coded for one box.
   `tablet-hardware-check` (stage 40; runs before install too) tells an
   installer what their PC needs (`--touch` counts mid-drag blips).
+- **needrestart** (run by Ubuntu's nightly unattended-upgrades) restarted
+  `waydroid-container` and the `tablet-*` services after a library upgrade,
+  ending the kid's Android mid-play (Dell, 2026-12-10 06:25, twice). Stage 90
+  excludes them (`/etc/needrestart/conf.d/90-kidsos.conf`); they pick up new
+  libraries at the next boot.
 - **loginctl** prints `-p` properties in its own order: parse `key=value`.
 - **Cage 0.1.5** (Ubuntu 24.04) has no wlr-output-power-management, so screen
   sleep is a black Android overlay rather than monitor power-off.

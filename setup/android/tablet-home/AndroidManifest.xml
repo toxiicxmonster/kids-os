@@ -2,8 +2,8 @@
 <!-- Tablet Home: the kid's carousel launcher and the parent's app picker. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.tabletos.home"
-    android:versionCode="26"
-    android:versionName="1.20">
+    android:versionCode="27"
+    android:versionName="1.21">
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="33" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
@@ -11,6 +11,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- The floating home button shown over other apps. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Only our own apps (signed with the same key): the Games app reads which
+         apps the parents moved into it, and opens them through LaunchActivity. -->
+    <permission
+        android:name="org.tabletos.permission.GAMES"
+        android:protectionLevel="signature" />
 
     <application
         android:label="Tablet Home"
@@ -30,6 +35,21 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- The Games app opens the apps moved into it through here (invisible). -->
+        <activity
+            android:name=".LaunchActivity"
+            android:exported="true"
+            android:permission="org.tabletos.permission.GAMES"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <provider
+            android:name=".GamesProvider"
+            android:authorities="org.tabletos.home.games"
+            android:exported="true"
+            android:readPermission="org.tabletos.permission.GAMES" />
 
         <!-- Screen sleep from the host after a while without a touch (shell/system only). -->
         <receiver

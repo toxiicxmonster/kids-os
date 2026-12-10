@@ -2,6 +2,10 @@ package org.tabletos.games;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.graphics.drawable.Drawable;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -56,10 +60,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Games: web games the parents approved (bluey.tv's free games, which run from
- * the BBC's CBeebies site).
+ * Games: web games the parents approved (bluey.tv's, CBeebies', Nick Jr.'s and
+ * LEGO's free games), and apps the parents moved in here from the home screen.
  *
- *  - kid: big picture tiles; a tap opens the game full-screen. Each game is
+ *  - kid: big picture tiles, the apps first; a tap on an app opens it (through
+ *    Tablet Home, which checks it and floats its 🏠 over it); a tap on a web
+ *    game opens it full-screen. Each game is
  *    locked to its own site: links elsewhere, pop-ups, downloads, dialogs and
  *    anything loaded from another site are refused, so there's no way out but
  *    the 🏠 button (back to the games; 🏠 there goes home).
@@ -90,6 +96,9 @@ public class GamesActivity extends Activity {
 
     private SoundPool sounds;
     private int popSound;
+    /** The apps moved in here, as last shown (so a change on the web page shows on return). */
+    private List<String> appsShown = new ArrayList<>();
+    private static final Uri GAMES_APPS = Uri.parse("content://org.tabletos.home.games/apps");
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -106,7 +115,7 @@ public class GamesActivity extends Activity {
         if (readParentMode()) {
             closeGame();
             showParent();
-        } else if (root == null) {
+        } else if (root == null || (player == null && !installedApps().equals(appsShown))) {
             showKid();
         } else if (web != null) {
             web.onResume();
@@ -180,28 +189,100 @@ public class GamesActivity extends Activity {
         root.addView(homeButton("🏠", "Home", this::finish));
         setContentView(root);
 
+        List<String> apps = installedApps();
+        appsShown = apps;
         call("/games", result -> {
-            if (result == null) {
+            if (result == null && apps.isEmpty()) {
                 wait.setText("The games aren't answering.\nTap 🏠 and try again.");
                 return;
             }
-            int theme = getResources().getIdentifier("theme_" + result.optString("theme", "sky"),
-                    "drawable", getPackageName());
-            if (theme != 0) {
-                background.setImageResource(theme);
+            if (result != null) {
+                int theme = getResources().getIdentifier("theme_" + result.optString("theme", "sky"),
+                        "drawable", getPackageName());
+                if (theme != 0) {
+                    background.setImageResource(theme);
+                }
             }
-            JSONArray games = result.optJSONArray("games");
-            if (games == null || games.length() == 0) {
+            JSONArray games = result == null ? null : result.optJSONArray("games");
+            if (games == null) {
+                games = new JSONArray();  // the bridge didn't answer: the apps still work
+            }
+            if (games.length() == 0 && apps.isEmpty()) {
                 wait.setText("No games yet.\nA grown-up adds them on the web page.");
                 return;
             }
             grid.removeAllViews();
-            buildGrid(games);
+            buildGrid(games, apps);
         });
     }
 
-    private void buildGrid(JSONArray games) {
-        int count = games.length();
+    /**
+     * The apps the parents moved in here (Tablet Home's list) that are
+     * installed and can be opened, A to Z. Empty if Tablet Home can't say.
+     */
+    private List<String> installedApps() {
+        List<String> apps = new ArrayList<>();
+        PackageManager pm = getPackageManager();
+        try (Cursor c = getContentResolver().query(GAMES_APPS, null, null, null, null)) {
+            while (c != null && c.moveToNext()) {
+                String pkg = c.getString(0);
+                if (pm.getLaunchIntentForPackage(pkg) != null) {
+                    apps.add(pkg);
+                }
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "can't read the apps moved in here", e);
+        }
+        apps.sort((a, b) -> label(a).compareToIgnoreCase(label(b)));
+        return apps;
+    }
+
+    private String label(String pkg) {
+        try {
+            PackageManager pm = getPackageManager();
+            return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+        } catch (PackageManager.NameNotFoundException e) {
+            return pkg;
+        }
+    }
+
+    /** Through Tablet Home: it checks the app is in here, notes it, and puts the 🏠 over it. */
+    private void openApp(String pkg) {
+        try {
+            startActivity(new Intent().setClassName("org.tabletos.home", "org.tabletos.home.LaunchActivity")
+                    .putExtra("pkg", pkg));
+        } catch (RuntimeException e) {
+            Log.w(TAG, "can't open " + pkg, e);
+        }
+    }
+
+    /** A tile: a picture box (16:9) with the name under it. */
+    private LinearLayout tile(ImageView pic, String name, int picW) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER_HORIZONTAL);
+        GradientDrawable card = new GradientDrawable();
+        card.setColor(Color.WHITE);
+        card.setCornerRadius(dp(32));
+        tile.setBackground(card);
+        tile.setPadding(dp(10), dp(10), dp(10), dp(14));
+        tile.setElevation(dp(8));
+        GradientDrawable picBg = new GradientDrawable();
+        picBg.setColor(Color.rgb(0xe3, 0xf2, 0xfd));
+        picBg.setCornerRadius(dp(24));
+        pic.setBackground(picBg);
+        pic.setClipToOutline(true);
+        tile.addView(pic, new LinearLayout.LayoutParams(picW, picW * 9 / 16));
+        TextView title = text(name, 24, Color.rgb(0x33, 0x33, 0x33));
+        title.setGravity(Gravity.CENTER);
+        title.setMaxLines(2);
+        title.setPadding(0, dp(10), 0, 0);
+        tile.addView(title, new LinearLayout.LayoutParams(picW, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return tile;
+    }
+
+    private void buildGrid(JSONArray games, List<String> apps) {
+        int count = apps.size() + games.length();
         int columns = count <= 4 ? Math.max(2, count) : 3;
         int screenW = getResources().getDisplayMetrics().widthPixels;
         int side = dp(40);
@@ -220,7 +301,6 @@ public class GamesActivity extends Activity {
         scroller.addView(rows);
         LinearLayout row = null;
         for (int i = 0; i < count; i++) {
-            JSONObject g = games.optJSONObject(i);
             if (i % columns == 0) {
                 row = new LinearLayout(this);
                 LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
@@ -228,44 +308,41 @@ public class GamesActivity extends Activity {
                 rowLp.bottomMargin = gap;
                 rows.addView(row, rowLp);
             }
-            LinearLayout tile = new LinearLayout(this);
-            tile.setOrientation(LinearLayout.VERTICAL);
-            tile.setGravity(Gravity.CENTER_HORIZONTAL);
-            GradientDrawable card = new GradientDrawable();
-            card.setColor(Color.WHITE);
-            card.setCornerRadius(dp(32));
-            tile.setBackground(card);
-            tile.setPadding(dp(10), dp(10), dp(10), dp(14));
-            tile.setElevation(dp(8));
-
             ImageView pic = new ImageView(this);
-            pic.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            GradientDrawable picBg = new GradientDrawable();
-            picBg.setColor(Color.rgb(0xe3, 0xf2, 0xfd));
-            picBg.setCornerRadius(dp(24));
-            pic.setBackground(picBg);
-            pic.setClipToOutline(true);
-            tile.addView(pic, new LinearLayout.LayoutParams(picW, picW * 9 / 16));
-            if (g.optBoolean("picture")) {
-                loadThumb(g.optString("id"), pic, picW);
+            LinearLayout tile;
+            if (i < apps.size()) {
+                // An app: its icon in the middle of the picture box.
+                String pkg = apps.get(i);
+                pic.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                int pad = picW / 8;
+                pic.setPadding(pad, pad / 2, pad, pad / 2);
+                try {
+                    Drawable icon = getPackageManager().getApplicationIcon(pkg);
+                    pic.setImageDrawable(icon);
+                } catch (PackageManager.NameNotFoundException e) {
+                    pic.setImageResource(R.mipmap.ic_launcher);
+                }
+                tile = tile(pic, label(pkg), picW);
+                tile.setOnClickListener(v -> tapFeedback(v, () -> openApp(pkg)));
             } else {
-                pic.setScaleType(ImageView.ScaleType.CENTER);
-                pic.setImageResource(R.mipmap.ic_launcher);
+                JSONObject g = games.optJSONObject(i - apps.size());
+                pic.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                tile = tile(pic, g.optString("title"), picW);
+                if (g.optBoolean("picture")) {
+                    loadThumb(g.optString("id"), pic, picW);
+                } else {
+                    pic.setScaleType(ImageView.ScaleType.CENTER);
+                    pic.setImageResource(R.mipmap.ic_launcher);
+                }
+                String url = g.optString("url");
+                String name = g.optString("title");
+                List<String> sites = new ArrayList<>();
+                JSONArray more = g.optJSONArray("sites");
+                for (int k = 0; more != null && k < more.length(); k++) {
+                    sites.add(more.optString(k));
+                }
+                tile.setOnClickListener(v -> tapFeedback(v, () -> openGame(url, name, sites)));
             }
-            TextView title = text(g.optString("title"), 24, Color.rgb(0x33, 0x33, 0x33));
-            title.setGravity(Gravity.CENTER);
-            title.setMaxLines(2);
-            title.setPadding(0, dp(10), 0, 0);
-            tile.addView(title, new LinearLayout.LayoutParams(picW, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-            String url = g.optString("url");
-            String name = g.optString("title");
-            List<String> sites = new ArrayList<>();
-            JSONArray more = g.optJSONArray("sites");
-            for (int k = 0; more != null && k < more.length(); k++) {
-                sites.add(more.optString(k));
-            }
-            tile.setOnClickListener(v -> tapFeedback(v, () -> openGame(url, name, sites)));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(tileW, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.leftMargin = i % columns == 0 ? 0 : gap;
             row.addView(tile, lp);
@@ -546,7 +623,9 @@ public class GamesActivity extends Activity {
         box.addView(title);
         box.addView(text("Choose the games from a phone or computer on the home Wi-Fi: open the "
                 + "Movies & TV web page (its address is in Movies & TV setup) and go to Lists → Games. "
-                + "Each game is locked to its own site, and the games need the internet.", 20, Color.DKGRAY));
+                + "Each game is locked to its own site, and the games need the internet. "
+                + "Apps can be moved in here too, off the home screen: Lists → Apps, \"In Games\".",
+                20, Color.DKGRAY));
         setContentView(box);
     }
 

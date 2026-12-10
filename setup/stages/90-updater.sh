@@ -25,6 +25,21 @@ PARENT_USER=$PARENT_USER
 EOF
 
 install -m 755 "$TABLET_DIR/files/tablet-update" /usr/local/sbin/tablet-update
+
+# Ubuntu's nightly unattended-upgrades runs needrestart, which restarts every
+# service using an upgraded library: on the Dell (2026-12-10, 06:25) a dbus and
+# gstreamer upgrade restarted waydroid-container twice, ending the kid's
+# Android mid-play, and the bridge, parent switch and touch debounce with it.
+# These wait for the next boot (the daily restart, if it's on) instead.
+install -d -m 755 /etc/needrestart/conf.d
+cat > /etc/needrestart/conf.d/90-kidsos.conf <<'NR'
+# Kids OS: never restart these after an upgrade (see stage 90).
+$nrconf{override_rc}{qr(^waydroid-container)} = 0;
+$nrconf{override_rc}{qr(^lxc)} = 0;
+$nrconf{override_rc}{qr(^tablet-)} = 0;
+$nrconf{override_rc}{qr(^gdm)} = 0;
+$nrconf{override_rc}{qr(^systemd-logind)} = 0;
+NR
 cat > /etc/systemd/system/tablet-update.service <<'EOF'
 [Unit]
 Description=Kids OS: apply updates from GitHub before the login screen

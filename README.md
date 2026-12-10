@@ -22,9 +22,10 @@ lands straight in their own Android; nothing else on the PC is reachable.
 | <img src="docs/screenshots/paint.png" width="420" alt="Paint: a colored-in picture, tools down the left, color dots along the bottom"> | <img src="docs/screenshots/paint-pages.png" width="420" alt="Paint's page picker: blank paper and line-art coloring pages"> |
 | **Paint**: tap to fill, or finger-paint with a fat brush; undo, and every page remembers the painting | **Coloring pages** the parents chose, plus blank paper |
 
-- **Home screen**: a carousel of approved apps with big tiles (a pop and a
-  bounce on every tap). Swipe it, or tap the big **◀ ▶ arrows**. The app used
-  most recently comes first. Kids pick their own background theme from 10
+- **Home screen**: the approved apps with big tiles (a pop and a bounce on
+  every tap), as a carousel (swipe it, or tap the big **◀ ▶ arrows**) or a
+  grid: the button in the bottom-left corner swaps them. The app used most
+  recently comes first. Kids pick their own background theme from 10
   cartoon themes: sky, space, sea, dinosaurs, trucks, princess, unicorn, fairy
   garden, mermaid and sweets. A floating home button leaves any app.
 - **Movies & TV**: a tap plays the title on the living-room TV: a **Roku** or an
@@ -53,6 +54,9 @@ lands straight in their own Android; nothing else on the PC is reachable.
     the tablet's player turns quiet titles up and loud ones down.
   - On an LG TV, it remembers a TV volume for each kind of video (movies,
     Netflix, YouTube) and switches to it before the next pick.
+- **Games**: free web games the parents pick (bluey.tv, CBeebies, Nick Jr.,
+  LEGO), each locked to its own site, plus any apps the parents move in from
+  the home screen (web page, Apps: **In Games**).
 - **Paint**: fill and brush tools, 20 colors (skin tones included), undo (wiping
   the page included), and blank paper or coloring pages. Pages are downloaded
   to the box once and turned into clean black lines, so fills stop at the edges

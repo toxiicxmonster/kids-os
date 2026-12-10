@@ -27,11 +27,14 @@ import java.util.Set;
  * permission the manifest requires; ordinary apps can't send this).
  *
  *   am broadcast -n org.tabletos.home/.AppsReceiver [--es pkg <package> --ez on true|false]
+ *   am broadcast -n org.tabletos.home/.AppsReceiver --es pkg <package> --ez games true|false
  *
  * Switches the app in or out of the carousel if asked (the same setting as
- * parent mode's "In carousel"), then answers with every launchable app as
- * base64 JSON in the broadcast's result data: {"apps": [{"pkg", "label",
- * "on", "removable", "icon" (base64 PNG)}]}.
+ * parent mode's "In carousel"), or moves it into the Games app (off the
+ * carousel) or back out onto the carousel, then answers with every
+ * launchable app as base64 JSON in the broadcast's result data: {"apps":
+ * [{"pkg", "label", "on", "games", "gamesable", "removable", "icon" (base64
+ * PNG)}]}.
  */
 public class AppsReceiver extends BroadcastReceiver {
     private static final String TAG = "AppsReceiver";
@@ -44,8 +47,11 @@ public class AppsReceiver extends BroadcastReceiver {
         String pkg = intent.getStringExtra("pkg");
         if (pkg != null && intent.hasExtra("on")) {
             HomeActivity.setApproved(prefs, pkg, intent.getBooleanExtra("on", false));
+        } else if (pkg != null && intent.hasExtra("games")) {
+            HomeActivity.setInGames(context, prefs, pkg, intent.getBooleanExtra("games", false));
         }
         Set<String> approved = HomeActivity.approved(prefs);
+        Set<String> games = HomeActivity.inGames(prefs);
         JSONArray apps = new JSONArray();
         try {
             for (ResolveInfo ri : HomeActivity.launchableApps(context)) {
@@ -54,7 +60,9 @@ public class AppsReceiver extends BroadcastReceiver {
                 JSONObject app = new JSONObject();
                 app.put("pkg", name);
                 app.put("label", ri.loadLabel(pm).toString());
-                app.put("on", approved.contains(name));
+                app.put("on", approved.contains(name) && !games.contains(name));
+                app.put("games", games.contains(name));
+                app.put("gamesable", HomeActivity.canBeInGames(context, name));
                 // Ours and Android's own can't be uninstalled from the web page.
                 app.put("removable", (info.flags & ApplicationInfo.FLAG_SYSTEM) == 0
                         && !name.startsWith("org.tabletos."));

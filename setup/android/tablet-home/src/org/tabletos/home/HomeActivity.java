@@ -57,8 +57,9 @@ import java.util.Set;
  * persist.waydroid.tablet_mode property (`waydroid prop set ...`):
  *
  *  - kid (default, and whenever the property is anything but "parent"):
- *    a swipeable carousel of the approved apps, locked in kiosk mode so
- *    nothing else can be opened.
+ *    the approved apps as a swipeable carousel or a grid (the kid's choice,
+ *    the button bottom left), locked in kiosk mode so nothing else can be
+ *    opened. Apps the parents moved into the Games app aren't here.
  *  - parent: kiosk off, Play Store and Settings buttons, and a switch per
  *    installed app deciding whether it appears in the kid's carousel.
  */
@@ -68,6 +69,10 @@ public class HomeActivity extends Activity {
     static final String PREFS = "apps";
     static final String KEY_APPROVED = "approved";
     static final String KEY_THEME = "theme";  // last known, so the right one shows at once
+    /** Apps shown inside the Games app instead of on the home screen (GamesProvider). */
+    static final String KEY_IN_GAMES = "in_games";
+    /** "grid" or "carousel" (the default): how the home screen shows the apps. */
+    static final String KEY_LAYOUT = "layout";
     private static final long MODE_POLL_MS = 1500;
 
     private DevicePolicyManager dpm;
@@ -140,7 +145,7 @@ public class HomeActivity extends Activity {
 
     /** The web page's carousel editor (AppsReceiver) changed the list: show it now. */
     private final SharedPreferences.OnSharedPreferenceChangeListener approvedChanged = (p, key) -> {
-        if (KEY_APPROVED.equals(key) && resumed && Boolean.FALSE.equals(shownParentMode)) {
+        if ((KEY_APPROVED.equals(key) || KEY_IN_GAMES.equals(key)) && resumed && Boolean.FALSE.equals(shownParentMode)) {
             handler.post(this::render);
         }
     };
@@ -254,12 +259,13 @@ public class HomeActivity extends Activity {
             return;
         }
         List<String> allowed = new ArrayList<>(approved());
+        allowed.addAll(inGames(prefs));  // opened from the Games app
         allowed.add(getPackageName());
         // Not the players (YouTube Kids, Plex): PlayerCover lets them in only
         // while Dance or Movies & TV has handed one a title.
         // (One the parent put in the carousel itself stays, of course.)
         for (String player : PlayerCover.PLAYERS) {
-            if (!approved().contains(player)) {
+            if (!approved().contains(player) && !inGames(prefs).contains(player)) {
                 allowed.remove(player);
             }
         }
@@ -324,14 +330,44 @@ public class HomeActivity extends Activity {
 
     static void setApproved(SharedPreferences prefs, String pkg, boolean on) {
         Set<String> apps = approved(prefs);
+        Set<String> games = inGames(prefs);
         if (on) {
             apps.add(pkg);
+            games.remove(pkg);  // an app is in one place: the home screen or the Games app
         } else {
             apps.remove(pkg);
         }
         // commit(), not apply(): written before the switch returns, so a power cut
         // right after the parent's change can't lose it.
-        prefs.edit().putStringSet(KEY_APPROVED, apps).commit();
+        prefs.edit().putStringSet(KEY_APPROVED, apps).putStringSet(KEY_IN_GAMES, games).commit();
+    }
+
+    /** The apps the Games app shows (as tiles next to its web games). */
+    static Set<String> inGames(SharedPreferences prefs) {
+        return new HashSet<>(prefs.getStringSet(KEY_IN_GAMES, Set.of()));
+    }
+
+    /** Neither the Games app itself nor this one can go inside the Games app. */
+    static boolean canBeInGames(Context context, String pkg) {
+        return !pkg.equals(GAMES_APP) && !pkg.equals(context.getPackageName());
+    }
+
+    static final String GAMES_APP = "org.tabletos.games";
+
+    /** Into the Games app (and off the home screen), or back out of it onto the home screen. */
+    static void setInGames(Context context, SharedPreferences prefs, String pkg, boolean on) {
+        if (on && !canBeInGames(context, pkg)) {
+            return;
+        }
+        Set<String> apps = approved(prefs);
+        Set<String> games = inGames(prefs);
+        if (on) {
+            games.add(pkg);
+            apps.remove(pkg);
+        } else if (games.remove(pkg)) {
+            apps.add(pkg);
+        }
+        prefs.edit().putStringSet(KEY_APPROVED, apps).putStringSet(KEY_IN_GAMES, games).commit();
     }
 
     /** Launchable apps other than this one, sorted by name. */
@@ -378,7 +414,7 @@ public class HomeActivity extends Activity {
     // ---- home bubble: a way out of any app ---------------------------------------
 
     /** Apps with their own home button; the bubble would just duplicate it. */
-    private static final Set<String> HAS_OWN_HOME_BUTTON = Set.of("org.tabletos.movies", "org.tabletos.dance",
+    static final Set<String> HAS_OWN_HOME_BUTTON = Set.of("org.tabletos.movies", "org.tabletos.dance",
             "org.tabletos.paint", "org.tabletos.games");
     private String launchedPkg;
 
@@ -465,8 +501,10 @@ public class HomeActivity extends Activity {
 
         List<ResolveInfo> apps = new ArrayList<>();
         Set<String> approved = approved();
+        Set<String> games = inGames(prefs);
         for (ResolveInfo ri : launchableApps()) {
-            if (approved.contains(ri.activityInfo.packageName)) {
+            String pkg = ri.activityInfo.packageName;
+            if (approved.contains(pkg) && !games.contains(pkg)) {
                 apps.add(ri);
             }
         }
@@ -480,9 +518,53 @@ public class HomeActivity extends Activity {
             root.addView(empty, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             root.addView(themeButton(root));
+            root.addView(layoutButton());
             return root;
         }
 
+        if (GRID.equals(prefs.getString(KEY_LAYOUT, CAROUSEL))) {
+            root.addView(buildGrid(apps), new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        } else {
+            buildCarousel(root, apps);
+        }
+        root.addView(themeButton(root));
+        root.addView(layoutButton());
+        return root;
+    }
+
+    private static final String CAROUSEL = "carousel";
+    private static final String GRID = "grid";
+
+    /** One app: its big icon and name on a white card. */
+    private View appTile(ResolveInfo ri, int tileW, int labelSp, int pad) {
+        String pkg = ri.activityInfo.packageName;
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER);
+        tile.setPadding(dp(pad * 2 / 3), dp(pad), dp(pad * 2 / 3), dp(pad));
+        GradientDrawable card = new GradientDrawable();
+        card.setColor(Color.WHITE);
+        card.setCornerRadius(tileW / 8f);
+        tile.setBackground(card);
+        tile.setElevation(dp(8));
+
+        ImageView icon = new ImageView(this);
+        icon.setImageDrawable(sharpIcon(ri));
+        int iconSize = (int) (tileW * 0.62);
+        tile.addView(icon, new LinearLayout.LayoutParams(iconSize, iconSize));
+        TextView label = text(ri.loadLabel(getPackageManager()).toString(), labelSp, Color.rgb(0x33, 0x33, 0x33));
+        label.setGravity(Gravity.CENTER);
+        label.setMaxLines(2);
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        labelLp.topMargin = dp(pad * 2 / 3);
+        tile.addView(label, labelLp);
+        tile.setOnClickListener(v -> tapFeedback(v, () -> launch(pkg)));
+        return tile;
+    }
+
+    private void buildCarousel(FrameLayout root, List<ResolveInfo> apps) {
         int screenW = getResources().getDisplayMetrics().widthPixels;
         int screenH = getResources().getDisplayMetrics().heightPixels;
         int tileW = Math.min((int) (screenW * 0.34), (int) (screenH * 0.55));
@@ -498,35 +580,10 @@ public class HomeActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(sidePad, 0, sidePad, 0);
 
-        PackageManager pm = getPackageManager();
         for (ResolveInfo ri : apps) {
-            String pkg = ri.activityInfo.packageName;
-            LinearLayout tile = new LinearLayout(this);
-            tile.setOrientation(LinearLayout.VERTICAL);
-            tile.setGravity(Gravity.CENTER);
-            tile.setPadding(dp(16), dp(24), dp(16), dp(24));
-            GradientDrawable card = new GradientDrawable();
-            card.setColor(Color.WHITE);
-            card.setCornerRadius(dp(40));
-            tile.setBackground(card);
-            tile.setElevation(dp(8));
-
-            ImageView icon = new ImageView(this);
-            icon.setImageDrawable(sharpIcon(ri));
-            int iconSize = (int) (tileW * 0.62);
-            tile.addView(icon, new LinearLayout.LayoutParams(iconSize, iconSize));
-            TextView label = text(ri.loadLabel(pm).toString(), 26, Color.rgb(0x33, 0x33, 0x33));
-            label.setGravity(Gravity.CENTER);
-            label.setMaxLines(2);
-            LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            labelLp.topMargin = dp(16);
-            tile.addView(label, labelLp);
-
-            tile.setOnClickListener(v -> tapFeedback(v, () -> launch(pkg)));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(tileW, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.setMargins(margin, 0, margin, 0);
-            row.addView(tile, lp);
+            row.addView(appTile(ri, tileW, 26, 24), lp);
         }
         scroller.addView(row, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -547,8 +604,127 @@ public class HomeActivity extends Activity {
             scroller.setOnScrollChangeListener((v, x, y, oldX, oldY) -> refresh.run());
             scroller.post(refresh);
         }
-        root.addView(themeButton(root));
-        return root;
+    }
+
+    /**
+     * Every app at once, in rows (up to 4 across), the same order as the
+     * carousel. Tiles as big as fit; if they don't all fit, the grid scrolls
+     * up and down. Clear of the buttons along the bottom.
+     */
+    private View buildGrid(List<ResolveInfo> apps) {
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        int count = apps.size();
+        int columns = Math.min(4, Math.max(2, count <= 4 ? count : (count <= 6 ? 3 : 4)));
+        int gap = dp(24);
+        int side = dp(40);
+        int top = dp(32);
+        int bottom = dp(128);  // the 🎨 and layout buttons
+        int rows = (count + columns - 1) / columns;
+        int byWidth = (screenW - 2 * side - (columns - 1) * gap) / columns;
+        // A tile is about 1.25 times as tall as it's wide (icon + name); fit two rows at least.
+        int fitRows = Math.min(rows, 2);
+        int byHeight = (int) ((screenH - top - bottom - (fitRows - 1) * gap) / fitRows / 1.25f);
+        int tileW = Math.max(dp(120), Math.min(byWidth, byHeight));
+        int labelSp = tileW >= dp(240) ? 24 : (tileW >= dp(170) ? 20 : 16);
+
+        ScrollView scroller = new ScrollView(this);
+        scroller.setVerticalScrollBarEnabled(false);
+        scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroller.setFillViewport(true);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setGravity(Gravity.CENTER);
+        list.setPadding(side, top, side, bottom);
+        LinearLayout row = null;
+        for (int i = 0; i < count; i++) {
+            if (i % columns == 0) {
+                row = new LinearLayout(this);
+                row.setGravity(Gravity.CENTER_HORIZONTAL);
+                LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (i > 0) {
+                    rowLp.topMargin = gap;
+                }
+                list.addView(row, rowLp);
+            }
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(tileW, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.leftMargin = i % columns == 0 ? 0 : gap;
+            row.addView(appTile(apps.get(i), tileW, labelSp, tileW >= dp(200) ? 18 : 12), lp);
+        }
+        scroller.addView(list, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return scroller;
+    }
+
+    /**
+     * Bottom left: swaps the home screen between the carousel and the grid.
+     * It shows a little picture of the other one (four squares, or one big
+     * card between two half ones). Kept per kid, in this Android.
+     */
+    private View layoutButton() {
+        boolean grid = GRID.equals(prefs.getString(KEY_LAYOUT, CAROUSEL));
+        View button = new LayoutIcon(this, !grid);
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(Color.WHITE);
+        circle.setStroke(dp(5), Color.rgb(0x0d, 0x47, 0xa1));
+        button.setBackground(circle);
+        button.setElevation(dp(10));
+        button.setContentDescription(grid ? "Carousel" : "Grid");
+        button.setOnClickListener(v -> tapFeedback(v, () -> {
+            prefs.edit().putString(KEY_LAYOUT, grid ? CAROUSEL : GRID).commit();
+            render();
+        }));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(88), dp(88), Gravity.BOTTOM | Gravity.START);
+        lp.leftMargin = dp(20);
+        lp.bottomMargin = dp(20);
+        button.setLayoutParams(lp);
+        return button;
+    }
+
+    /** The layout button's picture: a 2x2 grid, or a carousel (a card with two half cards). */
+    private static final class LayoutIcon extends View {
+        private final boolean showGrid;
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+        LayoutIcon(Context context, boolean showGrid) {
+            super(context);
+            this.showGrid = showGrid;
+            paint.setColor(Color.rgb(0x0d, 0x47, 0xa1));
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            float u = Math.min(w, h) / 88f;  // drawn on an 88-unit square
+            float cx = w / 2;
+            float cy = h / 2;
+            float r = 4 * u;
+            if (showGrid) {
+                float cell = 17 * u;
+                float gap = 6 * u;
+                for (int row = 0; row < 2; row++) {
+                    for (int col = 0; col < 2; col++) {
+                        float left = cx - cell - gap / 2 + col * (cell + gap);
+                        float top = cy - cell - gap / 2 + row * (cell + gap);
+                        canvas.drawRoundRect(left, top, left + cell, top + cell, r, r, paint);
+                    }
+                }
+            } else {
+                float cardW = 22 * u;
+                float cardH = 30 * u;
+                canvas.drawRoundRect(cx - cardW / 2, cy - cardH / 2, cx + cardW / 2, cy + cardH / 2, r, r, paint);
+                float sideW = 8 * u;
+                float sideH = 22 * u;
+                float gap = 5 * u;
+                canvas.drawRoundRect(cx - cardW / 2 - gap - sideW, cy - sideH / 2, cx - cardW / 2 - gap,
+                        cy + sideH / 2, r, r, paint);
+                canvas.drawRoundRect(cx + cardW / 2 + gap, cy - sideH / 2, cx + cardW / 2 + gap + sideW,
+                        cy + sideH / 2, r, r, paint);
+            }
+        }
     }
 
     /**

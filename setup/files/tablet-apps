@@ -5,9 +5,12 @@
 #
 #   tablet-apps                    print the apps (JSON)
 #   tablet-apps on|off <package>   switch it in or out of the carousel
+#   tablet-apps games|ungames <package>
+#                                  move it into the Games app (off the
+#                                  carousel), or back out of it
 #   tablet-apps remove <package>   uninstall it (only apps the parent added)
 #   tablet-apps --request          (tablet-apps.path) answer the bridge: reads
-#                                  "<id> get|on|off|remove [<package>]" from
+#                                  "<id> get|on|off|games|ungames|remove [<package>]" from
 #                                  REQUEST, writes "<id> <base64 JSON>|error"
 #                                  to STATUS
 set -uo pipefail
@@ -26,6 +29,7 @@ apps() {  # [on|off|remove <package>]
   case $what in
     get) ;;
     on|off) args=(--es pkg "$pkg" --ez on "$([[ $what == on ]] && echo true || echo false)") ;;
+    games|ungames) args=(--es pkg "$pkg" --ez games "$([[ $what == games ]] && echo true || echo false)") ;;
     remove)
       # Only an app someone installed (never Android's own or Kids OS's).
       [[ $pkg == org.tabletos.* ]] && return 1

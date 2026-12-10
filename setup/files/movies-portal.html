@@ -99,6 +99,8 @@
   .switch span::after { content: ""; position: absolute; width: 26px; height: 26px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
   .switch input:checked + span { background: var(--green); }
   .switch input:checked + span::after { left: 27px; }
+  .switch.games input:checked + span { background: #7e57c2; }
+  .switchLabel { font-size: 13px; color: var(--muted, #666); white-space: nowrap; margin-left: 6px; }
   .saved { color: var(--green); font-size: 14px; font-weight: 600; min-height: 20px; }
 
   .vol { display: flex; align-items: center; gap: 10px; font-size: 24px; }
@@ -364,7 +366,8 @@
         <section class="card">
           <h2>📱 On the home screen <span id="appsWhose" class="sub"></span></h2>
           <div id="appsItems"><p class="msg">Loading…</p></div>
-          <p class="msg" id="appsMsg">Switched-on apps are the kid's carousel, the one used last first.</p>
+          <p class="msg" id="appsMsg">Switched-on apps are on the kid's home screen, the one used last first.
+            <b>🎮 In Games</b> moves an app into the Games app instead (off the home screen).</p>
           <div class="buttons"><button id="appsRefresh">🔄 Refresh</button></div>
         </section>
         <section class="card">
@@ -1103,7 +1106,8 @@ const APPS_DOWN = "The tablet isn't answering. Its apps can be changed while a k
 function showApps(r) {
   if (!r) { $("appsWhose").textContent = ""; $("appsItems").replaceChildren(el("p", "msg", APPS_DOWN)); return; }
   $("appsWhose").textContent = r.whose ? "(" + r.whose + "'s tablet)" : "";
-  const apps = [...r.apps].sort((a, b) => (b.on - a.on) || a.label.localeCompare(b.label));
+  const rank = (a) => a.on ? 2 : (a.games ? 1 : 0);
+  const apps = [...r.apps].sort((a, b) => (rank(b) - rank(a)) || a.label.localeCompare(b.label));
   $("appsItems").replaceChildren(...apps.map((a) => {
     const sw = el("label", "switch");
     const box = el("input"); box.type = "checkbox"; box.checked = a.on; box.setAttribute("aria-label", "On the home screen: " + a.label);
@@ -1117,7 +1121,7 @@ function showApps(r) {
         showApps(res);
       } catch (e) { box.checked = !box.checked; box.disabled = false; oops(e); }
     };
-    const end = el("div", "buttons"); end.style.margin = "0"; end.style.flex = "none";
+    const end = el("div", "buttons"); end.style.margin = "0"; end.style.flex = "none"; end.style.alignItems = "center";
     if (a.removable) {
       const rm = el("button", "link", "Uninstall");
       rm.onclick = async () => {
@@ -1130,8 +1134,28 @@ function showApps(r) {
       };
       end.append(rm);
     }
-    end.append(sw);
-    const row = listRow("data:image/png;base64," + a.icon, false, a.label, a.on ? "On the home screen" : "Off", end);
+    if (a.gamesable) {
+      // Into the Games app (and off the home screen), or back out onto the home screen.
+      const gw = el("label", "switch games");
+      const gbox = el("input"); gbox.type = "checkbox"; gbox.checked = !!a.games;
+      gbox.setAttribute("aria-label", "In the Games app: " + a.label);
+      gw.append(gbox, el("span"));
+      gbox.onchange = async () => {
+        gbox.disabled = true;
+        try {
+          const res = (await api("POST", "apps", {pkg: a.pkg, games: gbox.checked})).result;
+          if (!res) throw new Error(APPS_DOWN);
+          toast(gbox.checked ? a.label + " is in the Games app" : a.label + " is back on the home screen");
+          showApps(res);
+        } catch (e) { gbox.checked = !gbox.checked; gbox.disabled = false; oops(e); }
+      };
+      const gl = el("span", "switchLabel", "🎮 In Games");
+      end.append(gl, gw);
+    }
+    const hl = el("span", "switchLabel", "🏠 Home");
+    end.append(hl, sw);
+    const row = listRow("data:image/png;base64," + a.icon, false, a.label,
+      a.on ? "On the home screen" : (a.games ? "In the Games app" : "Off"), end);
     row.querySelector("img").style.cssText = "width:44px;height:44px;border-radius:10px;background:none";
     return row;
   }));
