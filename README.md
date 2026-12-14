@@ -43,7 +43,8 @@ lands straight in their own Android; nothing else on the PC is reachable.
   - **Holiday sections**: titles a parent puts in one (Easter, Halloween and
     Christmas to start with; add, rename, re-date or delete any of them on the
     web page, Lists) show only between its dates each year, under their own
-    heading at the top.
+    heading at the top. On the web page, the list filters by section (All,
+    All year, or one holiday) and sorts by holiday, A to Z or newest first.
   - Netflix titles get proper portrait posters: from **TMDB** or **OMDb** if you
     add a free key on the web page, otherwise TVmaze for shows.
 - **Watching on the tablet**: while the parents have paused movie time (or there

@@ -83,6 +83,13 @@
   .kidbar { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
   .kidbar button { background: rgba(255, 255, 255, .25); color: #fff; min-height: 40px; padding: 8px 14px; }
   .kidbar button.on { background: #fff; color: var(--navy); }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  .chips button { background: var(--sky-light); color: var(--ink); min-height: 40px; padding: 8px 14px; font-size: 15px; }
+  .chips button.on { background: var(--navy); color: #fff; }
+  .chips button .n { opacity: .7; font-size: 13px; margin-left: 4px; }
+  .listTools { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 10px; flex-wrap: wrap; }
+  .listTools label { color: var(--muted); font-size: 14px; }
+  .listTools select { font-size: 16px; }
 
   .facts { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; font-size: 15px; margin: 0; }
   .facts dt { color: var(--muted); }
@@ -293,6 +300,13 @@
         </section>
         <section class="card">
           <h2>On the list <span id="count" class="sub"></span></h2>
+          <div class="chips" id="itemFilter" role="group" aria-label="Show"></div>
+          <div class="listTools">
+            <label for="itemSort">Sort</label>
+            <select id="itemSort" aria-label="Sort the list">
+              <option value="section">By holiday</option><option value="az">A to Z</option><option value="year">Newest first</option>
+            </select>
+          </div>
           <div id="items"><p class="msg">Loading…</p></div>
         </section>
       </div>
@@ -1095,25 +1109,50 @@ function removeButton(title, remove) {
 const kindText = (m) => [m.year, {show: "TV show · random episode", netflix: "Netflix (TV only)"}[m.kind] || "Movie",
   m.source === "jellyfin" || String(m.key).startsWith("jf") ? "Jellyfin" : ""].filter(Boolean).join(" · ");
 let lastItems = [];
+let itemFilter = "*";  // "*" everything, "" all year, or a holiday's id
 function showItems(items) {
   lastItems = items;
-  $("count").textContent = "(" + items.length + ")";
-  if (!items.length) { $("items").replaceChildren(el("p", "msg", "Nothing yet. Search above to add some.")); return; }
   const known = new Set(holidays.map((h) => h.id));
-  const groups = [{id: "", name: "All year"}, ...holidays];
+  const sectionOf = (m) => known.has(m.holiday) ? m.holiday : "";
+  if (itemFilter !== "*" && itemFilter !== "" && !known.has(itemFilter)) itemFilter = "*";  // a deleted section
+  // Filter chips: everything, all year, then each holiday, with how many are in it.
+  const chips = [{id: "*", name: "All"}, {id: "", name: "All year"}, ...holidays];
+  $("itemFilter").hidden = !holidays.length || !items.length;
+  $("itemFilter").replaceChildren(...chips.map((c) => {
+    const n = c.id === "*" ? items.length : items.filter((m) => sectionOf(m) === c.id).length;
+    const b = el("button", c.id === itemFilter ? "on" : "", c.name);
+    b.append(el("span", "n", String(n)));
+    b.setAttribute("aria-pressed", c.id === itemFilter);
+    b.onclick = () => { itemFilter = c.id; showItems(lastItems); };
+    return b;
+  }));
+  $("itemSort").closest(".listTools").hidden = items.length < 2;
+  const shown = items.filter((m) => itemFilter === "*" || sectionOf(m) === itemFilter);
+  $("count").textContent = "(" + (shown.length === items.length ? items.length : shown.length + " of " + items.length) + ")";
+  if (!items.length) { $("items").replaceChildren(el("p", "msg", "Nothing yet. Search above to add some.")); return; }
+  if (!shown.length) { $("items").replaceChildren(); return; }  // an empty section shows nothing
+  const row = (m) => {
+    const side = el("div", "side");
+    side.append(sectionPicker(m), removeButton(m.title, async () => { await api("DELETE", "items/" + m.key); await refresh(); }));
+    return listRow("/api/portal/poster/" + encodeURIComponent(m.key), false, m.title, kindText(m), side);
+  };
+  const sort = $("itemSort").value;
+  const byTitle = (a, b) => a.title.localeCompare(b.title, undefined, {sensitivity: "base", numeric: true});
+  if (sort !== "section") {
+    const sorted = [...shown].sort(sort === "year" ? (a, b) => (b.year || 0) - (a.year || 0) || byTitle(a, b) : byTitle);
+    $("items").replaceChildren(...sorted.map(row));
+    return;
+  }
   const out = [];
-  for (const g of groups) {
-    const these = items.filter((m) => (known.has(m.holiday) ? m.holiday : "") === g.id);
+  for (const g of [{id: "", name: "All year"}, ...holidays]) {
+    const these = shown.filter((m) => sectionOf(m) === g.id);
     if (!these.length) continue;
-    if (holidays.length) out.push(el("div", "day", g.name + (g.on ? " · showing now" : "")));
-    out.push(...these.map((m) => {
-      const side = el("div", "side");
-      side.append(sectionPicker(m), removeButton(m.title, async () => { await api("DELETE", "items/" + m.key); await refresh(); }));
-      return listRow("/api/portal/poster/" + encodeURIComponent(m.key), false, m.title, kindText(m), side);
-    }));
+    if (holidays.length && itemFilter === "*") out.push(el("div", "day", g.name + (g.on ? " · showing now" : "")));
+    out.push(...these.map(row));
   }
   $("items").replaceChildren(...out);
 }
+$("itemSort").addEventListener("change", () => showItems(lastItems));
 function sectionPicker(m) {
   const sel = el("select");
   sel.setAttribute("aria-label", "Section for " + m.title);
