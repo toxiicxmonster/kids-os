@@ -78,6 +78,14 @@ gitignored.)
   `"auto"`: the recommendation, from how long the chosen TV took to start its
   last 10 picks (`play()` times `start`/`start_dance`, `tv-starts.json` per TV
   serial): the slowest + 10 s, rounded up to 5 s, after 3 picks (30 s until then).
+  AirPlay/Cast pick-up (2026-12-14, the Dell: Plex's transcoder stopped answering
+  11 min into Clifford, `00680.ts` timed out, and 2 min later the LG reported
+  `error` + `itemRemoved` and sat on its AirPlay screen, while `tablet-airplay`
+  waited on): the helper now ends "failed" on those; `airplay_follow` then
+  restarts a video that had played and failed >30 s from its end with a fresh
+  transcode from 5 s before where it stopped (`stream_start(offset=)`: Plex
+  `offset`, no `copyts`; Jellyfin `StartTimeTicks`), at most 3 times per pick,
+  under the same checks as the next episode (`still_wanted`).
   Holiday sections (`cfg["holidays"]`, shared; defaults Easter 03-20–04-25,
   Halloween 10-01–10-31, Christmas 12-01–12-31 until first changed; an empty
   list stays empty): a title's `holiday` id hides it outside those month-days

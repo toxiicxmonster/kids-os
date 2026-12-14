@@ -403,16 +403,17 @@ def stream_next(cfg, sid):
 STREAM_MAX_BITRATE = 3000  # kbps: plenty for 1024x768, light on the server
 TV_STREAM_SIZE, TV_STREAM_BITRATE = (1920, 1080), 8000  # the same stream sent to an LG over AirPlay
 streams = {}  # session id -> {"key", "at", "show" (a show's key, for its next episode),
+#                               "offset" (seconds in: a TV video picked up again),
 #                               and for a TV: "size", "bitrate", "client" (its IP)}
 
 
-def stream_start(key, size=None, bitrate=None, client=None, show=None):
+def stream_start(key, size=None, bitrate=None, client=None, show=None, offset=0):
     sid = uuid.uuid4().hex
     now = time.time()
     for old in [s for s, v in streams.items() if now - v["at"] > 6 * 3600]:
         meter_done(streams.pop(old, None))
     streams[sid] = {"key": key if is_jf(key) else str(int(key)), "at": now, "size": size, "bitrate": bitrate, "client": client,
-                    "show": show}
+                    "show": show, "offset": int(offset)}
     return sid
 
 
@@ -465,8 +466,10 @@ def stream_fetch(cfg, sid, rest, query=""):
     if rest == "start.m3u8":
         w, h = stream.get("size") or tablet_screen() or (1024, 768)
         q = {"path": f"/library/metadata/{stream['key']}", "mediaIndex": 0, "partIndex": 0, "protocol": "hls",
-             "offset": 0, "fastSeek": 1, "directPlay": 0, "directStream": 1, "directStreamAudio": 0,
-             "subtitleSize": 100, "audioBoost": 100, "location": "lan", "session": sid, "copyts": 1,
+             "offset": stream.get("offset") or 0, "fastSeek": 1, "directPlay": 0, "directStream": 1, "directStreamAudio": 0,
+             "subtitleSize": 100, "audioBoost": 100, "location": "lan", "session": sid,
+             # (Picked up partway: the stream's own clock from 0, so the TV's position counts from the offset.)
+             "copyts": 0 if stream.get("offset") else 1,
              "videoResolution": f"{w}x{h}", "maxVideoBitrate": stream.get("bitrate") or STREAM_MAX_BITRATE,
              "X-Plex-Client-Profile-Extra": "add-transcode-target(type=videoProfile&context=streaming"
                                             "&protocol=hls&container=mpegts&videoCodec=h264&audioCodec=aac)",
@@ -535,7 +538,7 @@ def jellyfin_stream_get(cfg, sid, stream, rest, query):
              ("VideoCodec", "h264"), ("AudioCodec", "aac"), ("TranscodingMaxAudioChannels", "2"),
              ("SegmentContainer", "ts"), ("MaxWidth", str(w)), ("MaxHeight", str(h)),
              ("MaxStreamingBitrate", str((stream.get("bitrate") or STREAM_MAX_BITRATE) * 1000)),
-             ("StartTimeTicks", "0"), ("BreakOnNonKeyFrames", "true")]
+             ("StartTimeTicks", str(int((stream.get("offset") or 0) * 10**7))), ("BreakOnNonKeyFrames", "true")]
         rest = "master.m3u8"
     url = base + rest + ("?" + urllib.parse.urlencode(q) if q else "")
     data = fetch(url, headers=jf_auth(cfg, jf["token"]), timeout=60, raw=True)
@@ -4812,7 +4815,7 @@ def airplay_stop():
 def airplay_follow(cfg, proc, sid, started):
     """Reads the helper's reports until it ends, then stops the transcode; at
     the end of a show's episode, the next one follows."""
-    ended, position, duration, last_state = None, 0, 0, None
+    ended, position, duration, last_state, played = None, 0, 0, None, False
     for line in proc.stdout:
         try:
             report = json.loads(line)
@@ -4827,6 +4830,7 @@ def airplay_follow(cfg, proc, sid, started):
             last_state = report["state"]
             print(f"AirPlay: {last_state}" + (f" at {report['position']} s" if report.get("position") else ""), flush=True)
         if report.get("state") == "playing":
+            played = True
             started.set()
         if "end" in report:
             ended = report
@@ -4844,25 +4848,62 @@ def airplay_follow(cfg, proc, sid, started):
                     and (ended.get("reason") != "stopped" or (duration and duration - position < 15)))
     if finished and playing.get("show"):
         threading.Thread(target=airplay_next, args=(playing,), daemon=True).start()
+    elif (mine and played and ended and ended["end"] == "failed" and not finished
+          and (not duration or duration - position > AIRPLAY_RESUME_NEAR_END)
+          and playing.get("resumes", 0) < AIRPLAY_RESUMES):
+        # It was playing and the TV gave up partway (2026-12-14: Plex's transcoder
+        # stopped answering 11 minutes into Clifford; the LG dropped the video
+        # and sat on its AirPlay screen): a fresh stream, from just before there.
+        at = max(0, int(playing.get("offset", 0) + position) - AIRPLAY_RESUME_BACK)
+        threading.Thread(target=airplay_resume, args=(playing, at), daemon=True).start()
+
+
+AIRPLAY_RESUMES = 3  # pick-ups per pick: a video that keeps failing isn't tried forever
+AIRPLAY_RESUME_BACK = 5  # seconds before where it stopped
+AIRPLAY_RESUME_NEAR_END = 30  # failing closer to the end than this: let it end
+
+
+def still_wanted(playing):
+    """(cfg, tv, item) if what was playing on the TV should go on there: nothing
+    else picked since, movie time not paused, the kid's tablet time not up."""
+    with lock:
+        root = load()
+    kid = playing.get("kid")
+    cfg = for_kid(root, kid) if kid else root
+    tv = cfg.get("tv") or {}
+    if generation != playing.get("generation") or paused_until(cfg) is not None or not tv_player(tv, ""):
+        return None
+    if kid and not kid_allowed(root, kid)[0]:
+        return None
+    key = playing.get("show") or playing.get("key")
+    item = next((m for m in cfg.get("movies", []) if m["key"] == key), None)
+    return (cfg, tv, item) if item else None
+
+
+def airplay_resume(playing, at):
+    try:
+        wanted = still_wanted(playing)
+        if not wanted:
+            return
+        cfg, tv, item = wanted
+        tries = playing.get("resumes", 0) + 1
+        print(f"AirPlay: picking {item.get('title')} up again at {at} s (try {tries} of {AIRPLAY_RESUMES})", flush=True)
+        result = airplay_start(cfg, item, playing.get("show") or playing.get("key"), tv,
+                               episode=playing.get("episode"), offset=at, resumes=tries)
+        print(f"AirPlay: picked up: {result['result']}", flush=True)
+    except Exception as e:  # report, don't let the thread die quietly
+        print(f"AirPlay pick-up: {e!r}", flush=True)
 
 
 def airplay_next(playing):
     """The show's next episode on the TV, unless something else was picked
     since, movie time was paused, or the kid's tablet time is up."""
     try:
-        with lock:
-            root = load()
-        kid = playing.get("kid")
-        cfg = for_kid(root, kid) if kid else root
-        tv = cfg.get("tv") or {}
-        if generation != playing.get("generation") or paused_until(cfg) is not None or not tv_player(tv, ""):
+        wanted = still_wanted(playing)
+        if not wanted:
             return
-        if kid and not kid_allowed(root, kid)[0]:
-            return
+        cfg, tv, item = wanted
         show = playing["show"]
-        item = next((m for m in cfg.get("movies", []) if m["key"] == show), None)
-        if not item:
-            return
         episode = next_episode(cfg, show, playing["episode"])
         print(f"AirPlay: next episode of {item.get('title')}: {episode}", flush=True)
         airplay_start(cfg, item, show, tv, episode=episode)
@@ -4870,11 +4911,13 @@ def airplay_next(playing):
         print(f"AirPlay next episode: {e!r}", flush=True)
 
 
-def airplay_start(cfg, item, key, tv, episode=None):
+def airplay_start(cfg, item, key, tv, episode=None, offset=0, resumes=0):
+    """Plays a title on the TV (offset: seconds in, picking a failed one up again)."""
     airplay_stop()  # one thing on the TV at a time
     show = key if item.get("kind") == "show" else None
     play_key = episode or (pick_episode(cfg, key) if show else key)
-    sid = stream_start(play_key, size=TV_STREAM_SIZE, bitrate=TV_STREAM_BITRATE, client=tv["ip"], show=show)
+    sid = stream_start(play_key, size=TV_STREAM_SIZE, bitrate=TV_STREAM_BITRATE, client=tv["ip"], show=show,
+                       offset=offset)
     url = f"http://{local_ip_toward(tv['ip'])}:{LISTEN[1]}/api/hls/{sid}/start.m3u8"
     cmd, env = tv_player(tv, url)  # AirPlay (LG, Samsung, Apple TV) or Cast
     try:
@@ -4887,7 +4930,7 @@ def airplay_start(cfg, item, key, tv, episode=None):
     with airplay_lock:
         airplay_now.clear()
         airplay_now.update(proc=proc, sid=sid, title=item.get("title"), state="loading", show=show,
-                           episode=play_key, generation=generation,
+                           key=key, episode=play_key, generation=generation, offset=offset, resumes=resumes,
                            kid=cfg.kid if isinstance(cfg, KidView) else None)
     threading.Thread(target=airplay_follow, args=(cfg, proc, sid, started), daemon=True).start()
     started.wait(100)  # (the helper itself gives up 90 s after it starts)

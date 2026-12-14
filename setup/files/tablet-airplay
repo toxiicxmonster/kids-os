@@ -149,6 +149,15 @@ async def wait_for_end(self):
         if kind == "notification" and name == "itemFailedToPlayToEnd":
             say(end="failed", reason=str(report.get("params", ""))[:200])
             return
+        # The TV gave up on the video (a stalled stream, 2026-12-14: "error", then
+        # "itemRemoved", and the LG back on its AirPlay screen): end, so the bridge
+        # can pick it up again instead of waiting on a player that's gone.
+        if kind == "error":
+            say(end="failed", reason=f"TV error {name}: {str(report.get('params', ''))[:150]}")
+            return
+        if kind == "notification" and name == "itemRemoved":
+            say(end="failed", reason="the TV dropped the video")
+            return
         if kind == "playbackState":
             if name == "stopped":
                 say(end="played" if started else "failed", reason="stopped")
