@@ -57,6 +57,9 @@ Web portal for the parents' phones (home network only, PIN-protected):
   GET  /api/portal/status       pause state and the approved list
   POST /api/portal/pause        {"minutes": n | "tomorrow" | "forever" | 0 (resume)}
   GET  /api/portal/library?q=   search, POST/DELETE /api/portal/items/<key>
+  GET/POST /api/portal/holidays holiday sections ({"id"?, "name", "start", "end": "MM-DD"});
+                                DELETE /api/portal/holidays/<id>; POST /api/portal/item-holiday/<key>
+                                {"holiday": <id> | null} puts a title in one (or back to all year)
   POST /api/portal/netflix      {"ref": "<netflix.com/title/... link or its number>"}
   GET/POST/DELETE /api/portal/jellyfin  the same Jellyfin link as /api/jellyfin
   GET/POST /api/portal/posters  TMDB and OMDb keys for posters ({"tmdb": key|null, "omdb": key|null};
@@ -84,6 +87,8 @@ Web portal for the parents' phones (home network only, PIN-protected):
   POST /api/portal/power        {"action": "restart" | "shutdown"}, via tablet-power
   POST /api/portal/update       check for updates now (tablet-update-request); GET: {"status": {"id", "at", "state"}}
   GET/POST /api/portal/daily-restart  {"enabled", "time": "HH:MM"} (+ "last" when read)
+  GET/POST /api/portal/timings  {"cooldown", "fix_wait"} in seconds: the lockout after a pick,
+                                and how long the player waits for an Android fix
   GET  /api/portal/dance        the Dance songs; POST/DELETE /api/portal/dance/<id>
   GET  /api/portal/dance-library?q=  Danny Go! songs; POST /api/portal/dance-link {"ref"}
   GET  /api/portal/week         the last 7 days: minutes per day, top shows and apps (?kid=)
@@ -178,7 +183,16 @@ lock = threading.Lock()  # config file reads/writes and settings changes
 play_lock = threading.Lock()  # one TV command at a time; held without `lock`, so posters keep loading
 command_ids = itertools.count(1)
 last_started = 0.0  # when a title was last picked
-PLAY_COOLDOWN = 90  # seconds after a pick when more are ignored, so the TV can catch up
+# Seconds (web page Settings, cfg["timings"]): "cooldown" after a pick when more are
+# ignored, so the TV can catch up; "fix_wait", how long Movies & TV's player waits
+# for the host to fix a stuck video decoder (tablet-android-restart) before giving up.
+# "cooldown" can also be "auto": the recommendation below, which follows the TV.
+TIMINGS_DEFAULT = {"cooldown": 30, "fix_wait": 30}
+TIMINGS_RANGE = {"cooldown": (0, 600), "fix_wait": (15, 180)}
+# How long the chosen TV took to start each of its last picks (seconds, per TV
+# serial): the recommended lockout is the slowest of them plus a margin.
+TV_STARTS = STATE / "tv-starts.json"
+TV_STARTS_KEPT, TV_STARTS_NEEDED, TV_STARTS_MARGIN = 10, 3, 10
 volume_lock = threading.Lock()
 apps_lock = threading.Lock()
 generation = 0  # bumped by every pick, so an older dance party stops following the TV
@@ -343,7 +357,7 @@ def play_local(cfg, key=None, song=None):
         title, kind, out = found["title"], "dance", {"video": song, "duration": found.get("duration") or 0}
     else:
         item = next((m for m in cfg.get("movies", []) if m["key"] == key), None)
-        if not item:
+        if not item or not in_season(cfg, item):
             return {"result": "error", "message": "That isn't on the list."}
         kind = item.get("kind") or "movie"  # entries from before shows have no kind
         if kind not in PLEX_TYPES:
@@ -1623,16 +1637,80 @@ def companion_id(ip, timeout=2, port=8324):
     return root.find("Player").get("machineIdentifier")
 
 
-def cooldown_left():
-    return max(0, round(PLAY_COOLDOWN - (time.time() - last_started)))
+def timings_of(cfg):
+    return {**TIMINGS_DEFAULT, **(cfg.get("timings") or {})}
+
+
+def tv_key(cfg):
+    tv = cfg.get("tv") or {}
+    return str(tv.get("serial") or tv.get("ip") or "")
+
+
+def note_tv_start(cfg, seconds):
+    """A pick that started on the TV, and how long the TV took (for the recommendation)."""
+    key = tv_key(cfg)
+    if not key:
+        return
+    with side_lock:
+        starts = read_side(TV_STARTS)
+        starts[key] = (starts.get(key, []) + [round(seconds, 1)])[-TV_STARTS_KEPT:]
+        write_side(TV_STARTS, starts)
+
+
+def recommended_cooldown(cfg):
+    """{"seconds", "picks", "slowest", "tv"} from how the chosen TV has been
+    starting picks; "seconds" is None until it has seen a few."""
+    tv = cfg.get("tv") or {}
+    with side_lock:
+        times = read_side(TV_STARTS).get(tv_key(cfg), [])
+    out = {"picks": len(times), "slowest": max(times) if times else None,
+           "tv": tv.get("location") or tv.get("name"), "seconds": None}
+    if len(times) >= TV_STARTS_NEEDED:
+        low, high = 10, TIMINGS_RANGE["cooldown"][1]
+        out["seconds"] = min(high, max(low, -(-int(max(times) + TV_STARTS_MARGIN) // 5) * 5))
+    return out
+
+
+def cooldown_seconds(cfg):
+    value = timings_of(cfg)["cooldown"]
+    if value == "auto":
+        return recommended_cooldown(cfg)["seconds"] or TIMINGS_DEFAULT["cooldown"]
+    return value
+
+
+def timings_public(cfg):
+    return {**timings_of(cfg), "recommended": recommended_cooldown(cfg)}
+
+
+def set_timings(cfg, body):
+    setting = timings_of(cfg)
+    if body.get("cooldown") == "auto":
+        setting["cooldown"] = "auto"
+        body = {k: v for k, v in body.items() if k != "cooldown"}
+    for name, (low, high) in TIMINGS_RANGE.items():
+        if name in body:
+            try:
+                value = int(body[name])
+            except (TypeError, ValueError):
+                raise ValueError(f"{name} must be a number of seconds")
+            if not low <= value <= high:
+                raise ValueError(f"{name} must be {low} to {high} seconds")
+            setting[name] = value
+    cfg["timings"] = setting
+    save(cfg)
+    return timings_public(cfg)
+
+
+def cooldown_left(cfg):
+    return max(0, round(cooldown_seconds(cfg) - (time.time() - last_started)))
 
 
 def play(cfg, key, dance=None):
     """A movie/show (key) or Dance songs (a list of video ids) from the kid's
     own lists, under one lockout (and only in their tablet time)."""
     global last_started, generation
-    if cooldown_left():
-        return {"result": "busy", "message": "The TV is catching up.", "cooldown": cooldown_left()}
+    if cooldown_left(cfg):
+        return {"result": "busy", "message": "The TV is catching up.", "cooldown": cooldown_left(cfg)}
     kid = cfg.kid if isinstance(cfg, KidView) else None
     if kid and not kid_allowed(cfg.root, kid)[0]:
         return {"result": "sleeping", "message": "The tablet is sleeping."}
@@ -1640,10 +1718,12 @@ def play(cfg, key, dance=None):
     if paused_until(cfg) is None:
         item = {} if dance else next((m for m in cfg.get("movies", []) if m["key"] == key), {})
         tv_level_before(cfg, "dance" if dance else item.get("kind") or "movie")
+    asked = time.time()
     result = start_dance(cfg, dance) if dance else start(cfg, key)
     if result["result"] == "playing":
         last_started = time.time()
-        result["cooldown"] = PLAY_COOLDOWN
+        note_tv_start(cfg, last_started - asked)
+        result["cooldown"] = cooldown_seconds(cfg)
         if dance:
             songs = {song["id"]: song["title"] for song in cfg.get("dance", [])}
             title, kind = ", ".join(songs.get(v, v) for v in dance), "dance"
@@ -2354,7 +2434,7 @@ def android_fix_result(request_id):
 
 def start(cfg, key):
     item = next((m for m in cfg.get("movies", []) if m["key"] == key), None)
-    if not item:
+    if not item or not in_season(cfg, item):
         return {"result": "error", "message": "That isn't on the list."}
     if paused_until(cfg) is not None:
         return {"result": "paused", "message": "Movie time is taking a break."}
@@ -2543,7 +2623,7 @@ def read_side(path):
     try:
         return json.loads(path.read_text())
     except (FileNotFoundError, ValueError):
-        return {} if path in (USAGE, LOUDNESS, TV_LEVELS, NETFLIX_EPISODES) else []
+        return {} if path in (USAGE, LOUDNESS, TV_LEVELS, NETFLIX_EPISODES, TV_STARTS) else []
 
 
 def write_side(path, data):
@@ -2707,6 +2787,95 @@ def favorites_first(movies, kid, days=30, most=8):
                        key=lambda m: (-picks[m["title"]], m["title"].lower()))[:most]
     keys = {m["key"] for m in favorites}
     return favorites + [m for m in movies if m["key"] not in keys]
+
+
+# ---- holiday sections (Movies & TV) -------------------------------------------------
+# A title in a holiday section (item["holiday"] = its id) shows, under that
+# section's heading, only from its start to its end (month-day, every year; an
+# end before the start runs over New Year). The sections are shared by all the
+# kids (cfg["holidays"]); until a parent changes them, these three. Easter moves
+# about, so its default covers every date it can fall on.
+HOLIDAYS_DEFAULT = [
+    {"id": "easter", "name": "🐰 Easter", "start": "03-20", "end": "04-25"},
+    {"id": "halloween", "name": "🎃 Halloween", "start": "10-01", "end": "10-31"},
+    {"id": "christmas", "name": "🎄 Christmas", "start": "12-01", "end": "12-31"},
+]
+
+
+def holidays_of(cfg):
+    root = cfg.root if isinstance(cfg, KidView) else cfg
+    return root["holidays"] if "holidays" in root else copy.deepcopy(HOLIDAYS_DEFAULT)
+
+
+def holiday_on(holiday, today=None):
+    now = (today or datetime.date.today()).strftime("%m-%d")
+    start, end = holiday["start"], holiday["end"]
+    return start <= now <= end if start <= end else (now >= start or now <= end)
+
+
+def in_season(cfg, item):
+    """Not in a holiday section, or in one that's on today."""
+    tag = item.get("holiday")
+    holiday = next((h for h in holidays_of(cfg) if h["id"] == tag), None) if tag else None
+    return holiday is None or holiday_on(holiday)
+
+
+def holidays_public(cfg):
+    return {"holidays": [{**h, "on": holiday_on(h)} for h in holidays_of(cfg)]}
+
+
+def month_day(value):
+    try:
+        month, day = (int(part) for part in str(value).split("-"))
+        return datetime.date(2000, month, day).strftime("%m-%d")  # 2000: February 29 is fine
+    except ValueError:
+        raise ValueError("a date looks like 12-25 (month-day)")
+
+
+def set_holiday(cfg, body):
+    """Adds a holiday section, or changes one (body["id"])."""
+    name = " ".join(str(body.get("name") or "").split())[:40]
+    if not name:
+        raise ValueError("give the section a name")
+    start, end = month_day(body.get("start")), month_day(body.get("end"))
+    holidays = holidays_of(cfg)
+    if body.get("id"):
+        holiday = next((h for h in holidays if h["id"] == body["id"]), None)
+        if not holiday:
+            raise ValueError("that section isn't there anymore")
+    else:
+        holiday = {"id": secrets.token_hex(4)}
+        holidays.append(holiday)
+    holiday.update(name=name, start=start, end=end)
+    cfg["holidays"] = holidays
+    save(cfg)
+    return holidays_public(cfg)
+
+
+def delete_holiday(cfg, holiday_id):
+    """Removes a section; its titles go back to showing all year (every kid's list)."""
+    cfg["holidays"] = [h for h in holidays_of(cfg) if h["id"] != holiday_id]
+    lists = [cfg.get("movies", [])] + [k.get("movies", []) for k in cfg.get("kids", {}).values()]
+    for movies in lists:
+        for m in movies:
+            if m.get("holiday") == holiday_id:
+                del m["holiday"]
+    save(cfg)
+    return holidays_public(cfg)
+
+
+def tag_item(cfg, key, holiday_id):
+    """Puts a title on this kid's list in a holiday section (None: all year)."""
+    item = next((m for m in cfg["movies"] if m["key"] == key), None)
+    if not item:
+        raise ValueError("that isn't on the list")
+    if holiday_id:
+        if not any(h["id"] == holiday_id for h in holidays_of(cfg)):
+            raise ValueError("that section isn't there anymore")
+        item["holiday"] = holiday_id
+    else:
+        item.pop("holiday", None)
+    save(cfg)
 
 
 def week_summary(kid):
@@ -3568,7 +3737,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.reply(200, {"tv": choose_tv(parts[1] if len(parts) > 1 else "")})
             if route == ("POST", "android-fix"):
                 q = {k: v[0] for k, v in query.items()}
-                return self.reply(200, {"id": android_fix(q.get("level"), q.get("app", ""), q.get("why", ""))})
+                with lock:
+                    wait = timings_of(load())["fix_wait"]
+                return self.reply(200, {"id": android_fix(q.get("level"), q.get("app", ""), q.get("why", "")),
+                                        "wait": wait})
             if route == ("GET", "android-fix"):
                 return self.reply(200, {"result": android_fix_result(parts[1] if len(parts) > 1 else "")})
             if route in (("GET", "hls"), ("POST", "hls-stop")):
@@ -3641,12 +3813,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if route == ("GET", "movies"):
             tv = cfg.get("tv") or {}
             until = paused_until(cfg)
-            movies = favorites_first(cfg["movies"], cfg.kid if isinstance(cfg, KidView) else None)
-            return 200, {"movies": [{k: m.get(k) for k in ("key", "title", "year", "kind")} for m in movies],
+            shown = [m for m in cfg["movies"] if in_season(cfg, m)]
+            movies = favorites_first(shown, cfg.kid if isinstance(cfg, KidView) else None)
+            return 200, {"movies": [{k: m.get(k) for k in ("key", "title", "year", "kind", "holiday")}
+                                    for m in movies],
+                         "sections": [{"id": h["id"], "name": h["name"]} for h in holidays_of(cfg) if holiday_on(h)],
                          "tv": tv.get("location") or tv.get("name"),
                          "paused": until is not None, "pause_text": pause_text(until),
                          "local": tablet_mode(cfg),
-                         "cooldown": cooldown_left(), "theme": theme_of(cfg, active_kid())}
+                         "cooldown": cooldown_left(cfg), "theme": theme_of(cfg, active_kid())}
         if route == ("GET", "theme"):
             return 200, {"theme": theme_of(cfg, active_kid()), "themes": THEMES}
         if route == ("GET", "coloring"):
@@ -3659,7 +3834,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if route == ("GET", "dance"):
             until = paused_until(cfg)
             return 200, {"songs": [{k: song[k] for k in ("id", "title")} for song in cfg.get("dance", [])],
-                         "paused": until is not None, "local": tablet_mode(cfg), "cooldown": cooldown_left(),
+                         "paused": until is not None, "local": tablet_mode(cfg), "cooldown": cooldown_left(cfg),
                          "theme": theme_of(cfg, active_kid()), "party_max": DANCE_PARTY_MAX}
         if route == ("POST", "theme"):
             kid = active_kid()
@@ -3761,6 +3936,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if authed and route == ("POST", "daily-restart"):
             with lock:
                 return self.reply(200, set_daily_restart(load(), self.body_json()))
+        if authed and route == ("GET", "timings"):
+            with lock:
+                return self.reply(200, timings_public(load()))
+        if authed and route == ("POST", "timings"):
+            with lock:
+                return self.reply(200, set_timings(load(), self.body_json()))
         if authed and route == ("POST", "power"):
             return self.reply(200, {"result": power_request(self.body_json().get("action"))})
         if authed and route == ("GET", "now"):
@@ -3914,7 +4095,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.reply(200, {
                     "authed": True, "paused": until is not None, "pause_text": pause_text(until),
                     "tv": tv.get("location") or tv.get("name"), "kid": cfg.kid,
-                    "items": [{k: m.get(k) for k in ("key", "title", "year", "kind")} for m in cfg["movies"]]})
+                    "items": [{k: m.get(k) for k in ("key", "title", "year", "kind", "holiday")}
+                              for m in cfg["movies"]]})
             if route == ("GET", "kids"):
                 return self.reply(200, {"kids": [{"user": k, "name": kid_name(k)} for k in kid_users()]})
             if route == ("GET", "schedule"):
@@ -3957,6 +4139,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if route == ("DELETE", "items"):
                 remove_item(cfg, arg)
                 return self.reply(200, {"count": len(cfg["movies"])})
+            if route == ("GET", "holidays"):
+                return self.reply(200, holidays_public(cfg.root))
+            if route == ("POST", "holidays"):
+                return self.reply(200, set_holiday(cfg.root, self.body_json()))
+            if route == ("DELETE", "holidays"):
+                return self.reply(200, delete_holiday(cfg.root, arg))
+            if route == ("POST", "item-holiday"):
+                tag_item(cfg, arg, self.body_json().get("holiday"))
+                return self.reply(200, {"ok": True})
             if route == ("GET", "plex"):
                 return self.reply(200, plex_public(cfg.root))
             if route == ("POST", "plex-link"):

@@ -54,7 +54,7 @@ import java.util.concurrent.Executors;
  *  - parent mode: just says where the songs are chosen.
  *
  * The host's bridge (192.168.240.1:8766) starts YouTube on the TV and follows
- * each song to its end; picks share Movies & TV's pause and 90 s lockout.
+ * each song to its end; picks share Movies & TV's pause and lockout (30 s, web page Settings).
  *
  * While the TV is paused or no TV is set up, and YouTube Kids is installed in
  * this kid's Android, a song opens in YouTube Kids on the tablet instead (one

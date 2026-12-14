@@ -40,6 +40,10 @@ lands straight in their own Android; nothing else on the PC is reachable.
     resumes partway in is rewound to the start. Long seasons list only their
     first episodes on Netflix's public page, so later ones don't come up.
   - The kid's **favorites** (picked twice or more in the last month) come first.
+  - **Holiday sections**: titles a parent puts in one (Easter, Halloween and
+    Christmas to start with; add, rename, re-date or delete any of them on the
+    web page, Lists) show only between its dates each year, under their own
+    heading at the top.
   - Netflix titles get proper portrait posters: from **TMDB** or **OMDb** if you
     add a free key on the web page, otherwise TVmaze for shows.
 - **Watching on the tablet**: while the parents have paused movie time (or there
@@ -64,7 +68,9 @@ lands straight in their own Android; nothing else on the PC is reachable.
 - **Toddler-proofing**:
   - A **big scroll bar** (▲, a draggable track, ▼) on every list, so scrolling
     never picks something by accident.
-  - One pick per visit, and a 90 s lockout while the TV catches up.
+  - One pick per visit, and a 30 s lockout while the TV catches up (Settings
+    → Wait times changes it, and recommends a time from how long your TV
+    takes to start a pick; "Automatic" follows that recommendation).
   - Drags never turn into taps (touch debounce).
   - The screen fades to black after 10 idle minutes, and the touch that wakes it
     is swallowed.

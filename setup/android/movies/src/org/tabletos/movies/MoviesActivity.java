@@ -206,7 +206,7 @@ public class MoviesActivity extends Activity {
             kidMessage.setText("");
             onTablet = result.optBoolean("local");
             kidTheme = result.optString("theme", "sky");
-            View grid = buildGrid(movies);
+            View grid = buildGrid(movies, result.optJSONArray("sections"));
             kidRoot.addView(grid, 1, fill());
             int wait = result.optInt("cooldown");
             if (onTablet) {
@@ -245,8 +245,12 @@ public class MoviesActivity extends Activity {
         return home;
     }
 
-    /** Movies and TV shows as a grid, 4 across, as many rows as needed, scrolling up and down. */
-    private View buildGrid(JSONArray movies) {
+    /**
+     * Movies and TV shows as a grid, 4 across, as many rows as needed, scrolling up and down.
+     * Holiday sections that are on today (the bridge sends only those, and only their titles
+     * while they are on) come first, each under its own heading; then everything else.
+     */
+    private View buildGrid(JSONArray movies, JSONArray sections) {
         final int columns = 4;
         int screenW = getResources().getDisplayMetrics().widthPixels;
         int side = dp(32);
@@ -265,16 +269,54 @@ public class MoviesActivity extends Activity {
         grid.setPadding(side, dp(136), right, dp(48));
         scroller.addView(grid);
 
-        LinearLayout row = null;
+        // The order to show them in: each section's titles, then the rest (their own order kept).
+        java.util.List<JSONObject> order = new java.util.ArrayList<>();
+        java.util.Map<Integer, String> headings = new java.util.HashMap<>();  // index in order -> heading
+        java.util.Set<String> sectionIds = new java.util.HashSet<>();
+        for (int s = 0; sections != null && s < sections.length(); s++) {
+            JSONObject section = sections.optJSONObject(s);
+            String id = section.optString("id");
+            sectionIds.add(id);
+            int first = order.size();
+            for (int i = 0; i < movies.length(); i++) {
+                if (id.equals(movies.optJSONObject(i).optString("holiday"))) {
+                    order.add(movies.optJSONObject(i));
+                }
+            }
+            if (order.size() > first) {
+                headings.put(first, section.optString("name"));
+            }
+        }
+        int rest = order.size();
         for (int i = 0; i < movies.length(); i++) {
-            if (i % columns == 0) {
+            if (!sectionIds.contains(movies.optJSONObject(i).optString("holiday"))) {
+                order.add(movies.optJSONObject(i));
+            }
+        }
+        if (!headings.isEmpty() && order.size() > rest) {
+            headings.put(rest, "🎬 Movies & TV");
+        }
+
+        LinearLayout row = null;
+        int col = 0;
+        for (int i = 0; i < order.size(); i++) {
+            String heading = headings.get(i);
+            if (heading != null) {
+                TextView h = text(heading, 34, Color.WHITE);
+                h.setTypeface(Typeface.DEFAULT_BOLD);
+                h.setShadowLayer(dp(4), 0, dp(2), Color.argb(0xaa, 0, 0, 0));
+                h.setPadding(dp(8), grid.getChildCount() == 0 ? 0 : dp(16), 0, dp(12));
+                grid.addView(h);
+                col = 0;
+            }
+            if (col == 0) {
                 row = new LinearLayout(this);
                 LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 rowLp.bottomMargin = gap;
                 grid.addView(row, rowLp);
             }
-            JSONObject m = movies.optJSONObject(i);
+            JSONObject m = order.get(i);
             String key = m.optString("key");
             LinearLayout tile = new LinearLayout(this);
             tile.setOrientation(LinearLayout.VERTICAL);
@@ -327,8 +369,9 @@ public class MoviesActivity extends Activity {
                 });
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(tileW, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.leftMargin = i % columns == 0 ? 0 : gap;
+            lp.leftMargin = col == 0 ? 0 : gap;
             row.addView(tile, lp);
+            col = (col + 1) % columns;
         }
         return withRail(scroller, dp(24), dp(24));
     }

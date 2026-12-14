@@ -71,7 +71,21 @@ gitignored.)
   (`daily-restart-last`). Settings also sets the box's time zone (root
   `tablet-timezone`, .path unit, `timedatectl`; schedules go by local time,
   and an installed box starts on UTC, so the Dell's bedtimes ran 5 h early
-  until 2026-11-28); the bridge switches its own clock with `TZ` + `tzset`. Minute-by-minute usage, history, TV
+  until 2026-11-28); the bridge switches its own clock with `TZ` + `tzset`.
+  Settings → Wait times sets `cfg["timings"]` (`/api/portal/timings`): the
+  lockout after a Movies & TV or Dance pick (`cooldown`, 30 s) and the
+  player's wait for an Android fix (`fix_wait`, 30 s). `cooldown` may be
+  `"auto"`: the recommendation, from how long the chosen TV took to start its
+  last 10 picks (`play()` times `start`/`start_dance`, `tv-starts.json` per TV
+  serial): the slowest + 10 s, rounded up to 5 s, after 3 picks (30 s until then).
+  Holiday sections (`cfg["holidays"]`, shared; defaults Easter 03-20–04-25,
+  Halloween 10-01–10-31, Christmas 12-01–12-31 until first changed; an empty
+  list stays empty): a title's `holiday` id hides it outside those month-days
+  (an end before the start wraps New Year) in `GET /movies`, `start` and
+  `play_local`; `GET /movies` sends the sections on today and the app shows
+  each under its heading first. Deleting a section untags its titles in every
+  kid's list. The in-app parent setup reads `GET /movies`, so it lists only
+  titles in season; the web page lists them all. Minute-by-minute usage, history, TV
   volumes and loudness live in their own files (config writes re-trigger the
   login-screen sync). Usage isn't counted while the screen sleeps
   (`tablet-parent-switch` keeps `/var/lib/tablet-movies/screen-dark`, "<idle
@@ -105,7 +119,9 @@ gitignored.)
     Before acting, the fix saves a snapshot (Android's log, and for `media`
     `dumpsys media.player` and `debuggerd -b` of mediaserver and the OMX HAL)
     in `/var/lib/tablet-os/android-fix-logs/` (last 10), since a restart
-    wipes the log. As of 2026-12-10 the freeze (6 in ~34 plays: a Plex pick
+    wipes the log. The player waits `cfg["timings"]["fix_wait"]` s (30 by
+    default; the bridge sends it in the POST answer) for the answer; a
+    wedged mediaserver can make the snapshot alone take ~40 s. As of 2026-12-10 the freeze (6 in ~34 plays: a Plex pick
     after a stopped one, after YouTube Kids, or a show's next episode) didn't
     reproduce on demand (the same sequences all played), and the `media` fix
     helped once in 5: the restarted video's first call then hung too.

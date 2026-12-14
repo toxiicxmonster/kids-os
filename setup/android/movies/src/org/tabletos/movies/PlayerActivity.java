@@ -74,7 +74,7 @@ public class PlayerActivity extends Activity {
     private static final long CALL_LIMIT_MS = 10_000;  // a MediaPlayer call this slow: the decoder is stuck
     private static final long NO_PICTURE_MS = 25_000;  // stream ready, still no picture: the same
     private static final long WATCH_EVERY_MS = 2_000;
-    private static final long FIX_WAIT_MS = 90_000;  // for the host's answer (it saves a snapshot first)
+    private static final int FIX_WAIT_S = 30;  // for the host's answer, unless the bridge says (web page Settings)
     private static final long RESTART_MESSAGE_MS = 5_000;  // "a system restart is needed" before it happens
 
     /** A video in this app never finished closing: its decoder is stuck (until fixed). */
@@ -492,10 +492,11 @@ public class PlayerActivity extends Activity {
         new Thread(() -> {
             String result = null;
             try {
-                String id = new JSONObject(http("POST", api + "/android-fix?level=" + level
+                JSONObject asked = new JSONObject(http("POST", api + "/android-fix?level=" + level
                         + "&app=" + URLEncoder.encode(appName, StandardCharsets.UTF_8.name())
-                        + "&why=" + URLEncoder.encode(why, StandardCharsets.UTF_8.name()))).getString("id");
-                long end = SystemClock.uptimeMillis() + FIX_WAIT_MS;
+                        + "&why=" + URLEncoder.encode(why, StandardCharsets.UTF_8.name())));
+                String id = asked.getString("id");
+                long end = SystemClock.uptimeMillis() + asked.optInt("wait", FIX_WAIT_S) * 1000L;
                 while (result == null && SystemClock.uptimeMillis() < end) {
                     SystemClock.sleep(1000);
                     JSONObject answer = new JSONObject(http("GET", api + "/android-fix/" + id));

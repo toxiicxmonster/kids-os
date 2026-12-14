@@ -70,6 +70,10 @@
   .row .sub { color: var(--muted); font-size: 13px; }
   .row button { flex: none; }
   .row button.added { background: var(--green-light); color: var(--green); }
+  .row .side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
+  .row .side select { max-width: 150px; font-size: 16px; }  /* under 16px, iPhones zoom in on a tap */
+  .hform { display: flex; flex-direction: column; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .hform .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
   .seg { display: flex; background: var(--sky-light); border-radius: 14px; padding: 4px; gap: 4px; margin-bottom: 14px; }
   .seg button { flex: 1; background: none; min-height: 42px; padding: 8px; font-size: 15px; }
@@ -277,6 +281,15 @@
             <p class="msg" id="nfMsg">Find the show on netflix.com and copy its link. It plays in Netflix on the TV,
               in whichever profile was used there last, so keep the TV on the kids' profile.</p>
           </details>
+        </section>
+        <section class="card">
+          <h2>🎉 Holiday sections</h2>
+          <div id="holidayList"><p class="msg">Loading…</p></div>
+          <div id="holidayForm"></div>
+          <div class="buttons"><button id="holidayAddBtn">＋ New section</button></div>
+          <p class="msg">Put a movie or show in a holiday section (on the list below) and the kids see it only between
+            those dates, every year, under the section's own heading. Shared by all the kids. Deleting a section keeps
+            its titles on the list, showing all year.</p>
         </section>
         <section class="card">
           <h2>On the list <span id="count" class="sub"></span></h2>
@@ -495,6 +508,34 @@
       </section>
 
       <section class="card">
+        <h2>⏱️ Wait times</h2>
+        <div class="field">
+          <label for="cooldownSel">Between picks</label>
+          <select id="cooldownSel">
+            <option value="auto">Automatic</option><option value="0">No wait</option><option value="15">15 seconds</option>
+            <option value="30">30 seconds</option><option value="45">45 seconds</option>
+            <option value="60">1 minute</option><option value="90">1½ minutes</option>
+            <option value="120">2 minutes</option><option value="300">5 minutes</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="fixWaitSel">Waiting for a fix</label>
+          <select id="fixWaitSel">
+            <option value="15">15 seconds</option><option value="30">30 seconds</option>
+            <option value="45">45 seconds</option><option value="60">1 minute</option>
+            <option value="90">1½ minutes</option><option value="120">2 minutes</option>
+            <option value="180">3 minutes</option>
+          </select>
+        </div>
+        <div id="cooldownRec" class="state info"><span class="icon">📺</span><div>Checking…</div></div>
+        <div class="buttons" id="cooldownUseRow" hidden><button id="cooldownUseBtn" class="primary"></button></div>
+        <p class="msg">Between picks: after a movie, show or song starts, Movies &amp; TV and Dance ignore more picks
+          this long, so the TV can catch up. The recommendation comes from how long your TV has taken to start the
+          last few picks, and keeps up as it learns; Automatic follows it by itself. Waiting for a fix: when a video gets stuck on the tablet, how long it
+          waits for the box to fix it before giving up (a fix can take longer than 30 seconds now and then).</p>
+      </section>
+
+      <section class="card">
         <h2>🩺 How it's doing</h2>
         <dl class="facts" id="system"><dt>Checking…</dt><dd></dd></dl>
         <div class="buttons"><button id="updateBtn">⬇️ Check for updates</button></div>
@@ -627,7 +668,7 @@ function go(name) {
   if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
   window.scrollTo(0, 0);
   if (name === "activity") { loadWeek().catch(() => {}); loadHistory().catch(() => {}); }
-  if (name === "settings") { loadSchedule().catch(() => {}); loadSystem().catch(() => {}); loadDailyRestart().catch(() => {}); loadTimezone().catch(() => {}); loadTvSetup().catch(() => {}); loadJellyfin().catch(() => {}); loadPlex().catch(() => {}); loadPosters().catch(() => {}); }
+  if (name === "settings") { loadSchedule().catch(() => {}); loadSystem().catch(() => {}); loadDailyRestart().catch(() => {}); loadTimings().catch(() => {}); loadTimezone().catch(() => {}); loadTvSetup().catch(() => {}); loadJellyfin().catch(() => {}); loadPlex().catch(() => {}); loadPosters().catch(() => {}); }
   if (name === "lists") showTab(currentTab);
 }
 document.querySelectorAll("[data-go]").forEach((b) => b.onclick = (e) => { e.preventDefault(); go(b.dataset.go); });
@@ -664,6 +705,7 @@ async function refresh() {
   else state($("pauseState"), "on", "▶️", "Movie time is on", "The kids can start shows on the TV.");
   $("pauseChoices").hidden = s.paused;
   $("resumeBtn").hidden = !s.paused;
+  if (!holidaysLoaded) await loadHolidays().catch(() => {});
   showItems(s.items);
 }
 
@@ -1052,12 +1094,109 @@ function removeButton(title, remove) {
 // ---- Movies & TV -------------------------------------------------------------------------------
 const kindText = (m) => [m.year, {show: "TV show · random episode", netflix: "Netflix (TV only)"}[m.kind] || "Movie",
   m.source === "jellyfin" || String(m.key).startsWith("jf") ? "Jellyfin" : ""].filter(Boolean).join(" · ");
+let lastItems = [];
 function showItems(items) {
+  lastItems = items;
   $("count").textContent = "(" + items.length + ")";
   if (!items.length) { $("items").replaceChildren(el("p", "msg", "Nothing yet. Search above to add some.")); return; }
-  $("items").replaceChildren(...items.map((m) => listRow("/api/portal/poster/" + encodeURIComponent(m.key), false, m.title, kindText(m),
-    removeButton(m.title, async () => { await api("DELETE", "items/" + m.key); await refresh(); }))));
+  const known = new Set(holidays.map((h) => h.id));
+  const groups = [{id: "", name: "All year"}, ...holidays];
+  const out = [];
+  for (const g of groups) {
+    const these = items.filter((m) => (known.has(m.holiday) ? m.holiday : "") === g.id);
+    if (!these.length) continue;
+    if (holidays.length) out.push(el("div", "day", g.name + (g.on ? " · showing now" : "")));
+    out.push(...these.map((m) => {
+      const side = el("div", "side");
+      side.append(sectionPicker(m), removeButton(m.title, async () => { await api("DELETE", "items/" + m.key); await refresh(); }));
+      return listRow("/api/portal/poster/" + encodeURIComponent(m.key), false, m.title, kindText(m), side);
+    }));
+  }
+  $("items").replaceChildren(...out);
 }
+function sectionPicker(m) {
+  const sel = el("select");
+  sel.setAttribute("aria-label", "Section for " + m.title);
+  for (const g of [{id: "", name: "All year"}, ...holidays]) { const o = el("option", "", g.name); o.value = g.id; sel.append(o); }
+  sel.value = holidays.some((h) => h.id === m.holiday) ? m.holiday : "";
+  sel.onchange = async () => {
+    sel.disabled = true;
+    try {
+      await api("POST", "item-holiday/" + m.key, {holiday: sel.value || null});
+      const h = holidays.find((x) => x.id === sel.value);
+      toast(h ? "“" + m.title + "” shows " + dateText(h.start) + " – " + dateText(h.end) + " ✓" : "“" + m.title + "” shows all year ✓");
+      await refresh();
+    } catch (e) { oops(e); sel.disabled = false; }
+  };
+  return sel;
+}
+
+// ---- holiday sections ----------------------------------------------------------------------------
+let holidays = [], holidaysLoaded = false;
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const dateText = (md) => { const [m, d] = md.split("-").map(Number); return MONTHS[m - 1].slice(0, 3) + " " + d; };
+function showHolidays(r) {
+  holidays = r.holidays; holidaysLoaded = true;
+  const box = $("holidayList");
+  if (!holidays.length) { box.replaceChildren(el("p", "msg", "No holiday sections. Add one below.")); return; }
+  box.replaceChildren(...holidays.map((h) => {
+    const row = el("div", "row");
+    const t = el("div", "title");
+    t.append(el("div", "", h.name), el("div", "sub", dateText(h.start) + " – " + dateText(h.end) + (h.on ? " · showing now" : "")));
+    const edit = el("button", "", "Edit");
+    edit.onclick = () => holidayForm(h);
+    const del = el("button", "link", "Delete");
+    del.onclick = async () => {
+      if (!await confirmBox("Delete “" + h.name + "”?", "Its movies and shows stay on the list and show all year.", "Delete", true)) return;
+      busy(del, async () => { showHolidays(await api("DELETE", "holidays/" + h.id)); toast("Deleted"); await refresh(); });
+    };
+    row.append(t, edit, del);
+    return row;
+  }));
+}
+async function loadHolidays() { showHolidays(await api("GET", "holidays")); }
+function datePicker(md, label) {
+  const [m0, d0] = md.split("-").map(Number);
+  const month = el("select"), day = el("select");
+  month.setAttribute("aria-label", label + " month"); day.setAttribute("aria-label", label + " day");
+  MONTHS.forEach((name, i) => { const o = el("option", "", name); o.value = i + 1; month.append(o); });
+  const days = () => {
+    const keep = Number(day.value) || d0, last = new Date(2000, Number(month.value), 0).getDate();
+    day.replaceChildren(...Array.from({length: last}, (_, i) => { const o = el("option", "", String(i + 1)); o.value = i + 1; return o; }));
+    day.value = Math.min(keep, last);
+  };
+  month.value = m0; days(); month.onchange = days;
+  const wrap = el("div", "controls");
+  wrap.append(el("span", "", label), month, day);
+  wrap.value = () => String(month.value).padStart(2, "0") + "-" + String(day.value).padStart(2, "0");
+  return wrap;
+}
+function holidayForm(h) {
+  const form = el("form", "hform");
+  const name = el("input");
+  name.placeholder = "Name, e.g. 🦃 Thanksgiving"; name.maxLength = 40; name.value = h ? h.name : "";
+  name.setAttribute("aria-label", "Section name");
+  const from = datePicker(h ? h.start : "11-01", "From"), to = datePicker(h ? h.end : "11-30", "To");
+  const save = el("button", "primary", h ? "Save" : "Add"), cancel = el("button", "", "Cancel");
+  save.type = "submit"; cancel.type = "button";
+  cancel.onclick = () => $("holidayForm").replaceChildren();
+  const buttons = el("div", "buttons"); buttons.append(save, cancel);
+  form.append(el("h3", "", h ? "Change “" + h.name + "”" : "New holiday section"), name, from, to, buttons);
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    busy(save, async () => {
+      try {
+        showHolidays(await api("POST", "holidays", {id: h ? h.id : undefined, name: name.value, start: from.value(), end: to.value()}));
+        $("holidayForm").replaceChildren();
+        toast(h ? "Saved ✓" : "Added “" + name.value.trim() + "” ✓");
+        await refresh();
+      } catch (err) { oops(err); }
+    });
+  };
+  $("holidayForm").replaceChildren(form);
+  name.focus();
+}
+$("holidayAddBtn").onclick = () => holidayForm(null);
 async function search() {
   const results = $("results");
   results.replaceChildren(el("p", "msg", "Searching…"));
@@ -1476,6 +1615,47 @@ async function saveDailyRestart() {
     toast($("rebootOn").checked ? "Restarts every day at " + clockText(new Date("2000-01-01T" + ($("rebootTime").value || "03:30")) / 1000) + " ✓" : "No daily restart ✓");
   } catch (e) { oops(e); }
   loadDailyRestart().catch(() => {});
+}
+// ---- wait times ----------------------------------------------------------------------------------
+function pickOption(sel, seconds) {  // a value set some other way still shows
+  if (![...sel.options].some((o) => o.value === String(seconds))) {
+    const o = el("option", "", seconds + " seconds"); o.value = seconds; sel.append(o);
+  }
+  sel.value = String(seconds);
+}
+const secondsText = (n) => n >= 60 && n % 60 === 0 ? (n / 60) + (n === 60 ? " minute" : " minutes") : n + " seconds";
+let recommended = null;
+function showTimings(r) {
+  pickOption($("cooldownSel"), r.cooldown); pickOption($("fixWaitSel"), r.fix_wait);
+  const rec = r.recommended || {};
+  recommended = rec.seconds;
+  const tv = rec.tv ? "your " + rec.tv + " TV" : "the TV";
+  $("cooldownSel").options[0].textContent = "Automatic" + (rec.seconds != null ? " (" + secondsText(rec.seconds) + ")" : "");
+  if (rec.seconds == null) {
+    state($("cooldownRec"), "info", "📺", "Recommended: still learning",
+      rec.picks ? "Seen " + rec.picks + " of " + 3 + " picks on " + tv + " so far." : "It learns from the next few picks on " + tv + ".");
+  } else {
+    state($("cooldownRec"), "on", "📺", "Recommended: " + secondsText(rec.seconds),
+      "The slowest of the last " + rec.picks + " picks took " + Math.round(rec.slowest) + " s to start on " + tv + ".");
+  }
+  const offer = rec.seconds != null && r.cooldown !== "auto" && r.cooldown !== rec.seconds;
+  $("cooldownUseRow").hidden = !offer;
+  if (offer) $("cooldownUseBtn").textContent = "Use " + secondsText(rec.seconds);
+}
+async function loadTimings() { showTimings(await api("GET", "timings")); }
+$("cooldownUseBtn").onclick = () => busy($("cooldownUseBtn"), async () => {
+  showTimings(await api("POST", "timings", {cooldown: recommended})); toast("Saved ✓");
+});
+// The recommendation keeps up with each pick: refresh it while Settings is open.
+setInterval(() => { if (!$("view-settings").hidden && !document.hidden) loadTimings().catch(() => {}); }, 20000);
+for (const [id, name] of [["cooldownSel", "cooldown"], ["fixWaitSel", "fix_wait"]]) {
+  $(id).addEventListener("change", async () => {
+    $(id).disabled = true;
+    const v = $(id).value;
+    try { showTimings(await api("POST", "timings", {[name]: v === "auto" ? v : Number(v)})); toast("Saved ✓"); }
+    catch (e) { oops(e); loadTimings().catch(() => {}); }
+    $(id).disabled = false;
+  });
 }
 // ---- time zone -----------------------------------------------------------------------------------
 const zoneName = (z) => z.replace(/_/g, " ").replace("/", " · ");
