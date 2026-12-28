@@ -366,6 +366,10 @@ gitignored.)
   Plymouth's theme also goes through `update-alternatives` + `update-initramfs`.
 - **ARM apps** need libndk (casualsnek/waydroid_script, pinned); libhoudini
   builds expire.
+- **Widevine L3** (stage 30, same waydroid_script, 2026-12-28): Netflix
+  Playground (`com.netflix.kids`) said "not compatible" with only ClearKey.
+  Installing restarts the container, so it waits for a boot with no session
+  up (the stage exits 1 and tablet-update retries). L3 only; no L1 on Waydroid.
 - **Cloudflare-fronted Plex servers** reject Python's default user agent.
 - **LG webOS TVs** (`cfg["tv"]["kind"] == "lg"`; Roku is the default): SSAP over
   a WebSocket (wss 3001, else ws 3000; a minimal stdlib client in the bridge),

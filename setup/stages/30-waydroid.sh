@@ -73,4 +73,25 @@ if [[ ! -f $marker ]]; then
   touch "$marker"
 fi
 
+# Widevine L3 (same pinned waydroid_script): Netflix Playground (com.netflix.kids)
+# says "not compatible" when Android's DRM has only ClearKey. The blobs are
+# Google's, repackaged by WayDroid-ATV on GitHub (md5-checked by the script).
+# The script ends with `waydroid upgrade -o`, which restarts the container, so
+# it only runs with no Android session up (tablet-update at boot, before GDM);
+# otherwise the stage fails at the end and tablet-update retries next boot.
+wv_marker=/var/lib/tablet-os/widevine.$WS_COMMIT
+wv_deferred=0
+if [[ ! -f $wv_marker ]]; then
+  if waydroid status 2>/dev/null | grep -q $'Session:\tRUNNING'; then
+    echo "Widevine: Android is in use; installing at the next boot" >&2
+    wv_deferred=1
+  else
+    "$WS_DIR/venv/bin/python3" "$WS_DIR/main.py" -a 13 install widevine
+    touch "$wv_marker"
+  fi
+fi
+
 install -m 755 "$TABLET_DIR/files/tablet-android-id" /usr/local/bin/tablet-android-id
+
+# Last, so everything above is in place even when Widevine waits for a reboot.
+[[ $wv_deferred -eq 0 ]] || exit 1
